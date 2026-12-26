@@ -10,37 +10,28 @@
 <g id="group"><use href="#wave"/><use href="#wave" y="7"/><use href="#wave" y="14"/><use href="#wave" y="21"/><use href="#wave" y="28"/></g></defs>
 <use href="#group" y="-32"/><use href="#group" y="3"/><use href="#group" y="38"/><use href="#group" y="73"/><use href="#group" y="108"/><use href="#group" y="143"/>
 </svg>
-<div><strong id="live">正在检查服务</strong><h1>远程工作区</h1><p>@selected</p>
-<a class="open" href="@selected/web-index.html">打开 Orca <span>↗</span></a></div></section>
+<div><strong id="live">正在检查服务</strong><h1>远程工作区</h1><p>@origin</p>
+<a class="open" href="@origin/web-index.html">打开 Orca <span>↗</span></a></div></section>
 <div class="grid">
 <article class="invite"><h2>登录新浏览器</h2>
 <p>在另一台设备的浏览器打开链接或扫码。仅限本人使用，持有者能读写文件并运行终端命令。</p>
-<button id="generate" class="primary" data-base="@selected">生成一次性链接</button>
+<button id="generate" class="primary" data-base="@origin">生成一次性链接</button>
 <p class="hint">2 分钟有效 · 仅可使用一次 · 无管理权限</p>
 <div id="ticket" hidden><img alt="一次性登录二维码" id="qr"><button id="copy">复制一次性链接</button><p id="remaining" role="status"></p></div>
 </article>
 <article class="links"><h2>常用地址</h2><p>首次登录成功后，收藏工作区地址即可。以下地址均不含凭据。</p>
-<div class="row"><div><b>工作区书签</b><a href="@selected/web-index.html">@selected/web-index.html</a></div><button data-copy>复制</button></div>
-<div class="row"><div><b>控制台</b><a href="@selected/control">@selected/control</a></div><button data-copy>复制</button></div>
+<div class="row"><div><b>工作区书签</b><a href="@origin/web-index.html">@origin/web-index.html</a></div><button data-copy>复制</button></div>
+<div class="row"><div><b>控制台</b><a href="@origin/control">@origin/control</a></div><button data-copy>复制</button></div>
 </article>
 </div>
 <article class="native"><h2>原生 Orca 客户端（添加服务器）</h2>
-<p>在桌面端 Orca 打开 <b>设置 → Remote Orca Servers → 添加服务器</b>，粘贴生成的 <code>orca://pair?code=...</code> 访问链接（或在 CLI 使用 <code>orca environment add</code> / <code>--pairing-code</code>）。生成时自动绑定当前所选公开域名 <code>@selected</code>。</p>
-<div class="native-actions"><button id="generate-native" class="primary" data-base="@selected">生成原生访问链接</button></div>
-<p class="hint">首次添加时自动兑换为独立凭据并作废原链接 · 仅授权工作区，无控制台权限 · 重新生成或切换域名会替换未使用的旧链接</p>
+<p>在桌面端 Orca 打开 <b>设置 → Remote Orca Servers → 添加服务器</b>，粘贴生成的 <code>orca://pair?code=...</code> 访问链接（或在 CLI 使用 <code>orca environment add</code> / <code>--pairing-code</code>）。生成时自动绑定公开域名 <code>@origin</code>。</p>
+<div class="native-actions"><button id="generate-native" class="primary" data-base="@origin">生成原生访问链接</button></div>
+<p class="hint">首次添加时自动兑换为独立凭据并作废原链接 · 仅授权工作区，无控制台权限</p>
 <div id="native-offer" hidden>
 <div class="row"><div><b>目标地址（凭据已隐藏）</b><p id="native-endpoint" role="status"></p></div><button id="copy-native" type="button">复制访问链接</button></div>
 <p class="hint">像密码一样妥善保管，勿分享给他人；离开本页后自动清除。</p>
 </div>
-</article>
-<article class="domain-card"><h2>链接域名</h2>
-<form action="/control/domain" method="post" class="select">
-<input type="hidden" name="csrf" value="@token">
-<select name="value" aria-label="公开地址" @disabled>@choices</select><button @disabled>保存域名</button></form>
-<p>切换后，新生成的浏览器邀请、原生 Orca 访问链接与书签将使用所选域名，未兑换的邀请与未使用原生链接将失效。新域名需重新登录控制台。</p>
-<details><summary>如何添加域名？</summary>
-<p>先在 Railway 为本服务绑定域名，按提示设置 DNS，确认 HTTPS 证书生效。将完整地址写入服务变量 <code>ORCA_ALLOWED_URLS</code>，多个地址用英文逗号分隔。应用配置后回到此处选择。</p>
-<p>当前管理地址为 <code>@current</code>。</p></details>
 </article>
 <article class="devices"><details><summary>已登录的浏览器（网关会话）</summary>
 <p>按登录时间排列，刷新后可查看最新记录。网关会话最长 7 天有效，服务重启后清空。撤销后，该浏览器将无法继续访问，现有连接将在下一次检查时断开。</p>

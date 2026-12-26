@@ -25,4 +25,4 @@ The service is built from the included Dockerfile. It downloads and verifies the
 
 ### Deployment Dependencies
 
-The template needs one Railway service, one persistent volume mounted at `/data`, public HTTP networking, and the generated `ORCA_ADMIN_PASSWORD` variable. After deployment, copy that password from the service Variables page, open `/control` on the generated domain, and store the password in your password manager. Anyone invited to the workspace can run commands in the same Linux account, so only authorize devices you trust.
+The template needs one Railway service, one persistent volume mounted at `/data`, public HTTP networking, and the generated `ADMIN_PASSWORD` variable. After deployment, copy that password from the service Variables page, open `/control` on the generated domain, and store the password in your password manager. Anyone invited to the workspace can run commands in the same Linux account, so only authorize devices you trust.

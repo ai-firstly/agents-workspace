@@ -61,7 +61,7 @@ impl Auth {
     pub fn new(pass: &str) -> Self {
         assert!(
             pass.len() >= 32 && pass.len() <= 256 && pass.bytes().all(|b| b.is_ascii_graphic()),
-            "Supply a random ORCA_ADMIN_PASSWORD (32-256 printable ASCII, no spaces)"
+            "Supply a random ADMIN_PASSWORD (32-256 printable ASCII, no spaces)"
         );
         Self {
             pass: Sha256::digest(pass).into(),

@@ -4,18 +4,13 @@ import { chromium } from 'playwright'
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
-const [base = 'http://localhost:18297', second] = process.argv.slice(2)
+const [base = 'http://localhost:18297'] = process.argv.slice(2)
 const password = readFileSync(0,'utf8').trim()
 const browser = await chromium.launch()
 let step = 'startup'
 const check = msg => { step = msg; console.log(msg) }
 const ws = url => url.replace(/^http/, 'ws')
 const book = '/web-index.html'
-async function change(admin, target) {
-  await admin.selectOption('select',target)
-  await admin.click('form.select button')
-  await admin.waitForFunction(url => document.querySelector('a.open')?.href === url, target+book)
-}
 async function invite(admin,target) {
   const response = admin.waitForResponse(r => r.url()===base+'/control/invite')
   await admin.click('#generate')
@@ -38,7 +33,7 @@ async function terminal(page) {
   await page.keyboard.press('Escape')
   await terminal.click({force:true})
   const marker = 'ok'+randomUUID().slice(0,7)
-  const command = 'test -z "$ORCA_ADMIN_PASSWORD$RAILWAY_PROJECT_ID" && test "$(id -un)" = orca && printf "verified-%s\\n" '+marker
+  const command = 'test -z "$ADMIN_PASSWORD$RAILWAY_PROJECT_ID" && test "$(id -un)" = orca && printf "verified-%s\\n" '+marker
   await page.locator('.xterm-helper-textarea').first().focus()
   await page.keyboard.type('  ',{delay:160})
   await page.keyboard.insertText(command)
@@ -65,11 +60,6 @@ async function testGuest(admin,target,runShell) {
     socket.on('framesent',()=>record.tx++)
   })
   const ticket = new URL(link).hash.slice(1)
-  if (second) {
-    const wrong = target===second ? base : second
-    const bad = await ctx.request.post(wrong+'/redeem',{headers:{Origin:wrong},form:{ticket}})
-    assert.equal(bad.status(),403)
-  }
   await page.goto(link)
   await page.waitForURL(target+book)
   await page.getByText('workspace',{exact:true}).first().waitFor()
@@ -84,7 +74,6 @@ async function testGuest(admin,target,runShell) {
   await r.close()
   assert.equal((await ctx.request.get(target+'/control')).status(),403)
   const form = {csrf:await admin.locator('input[name=csrf]').first().inputValue(),value:target}
-  assert.equal((await ctx.request.post(target+'/control/domain',{headers:{Origin:target}, form})).status(),403)
   assert.equal((await ctx.request.post(target+'/control/invite',{headers:{Origin:target}, form})).status(),403)
   assert.equal((await ctx.request.post(target+'/control/native-pair',{headers:{Origin:target}, form})).status(),403)
   assert.equal((await ctx.request.post(target+'/control/revoke-runtime',{headers:{Origin:target}, form})).status(),403)
@@ -131,25 +120,7 @@ try {
     await admin.setViewportSize({width,height:844})
     assert(await admin.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   }
-  const csrf=await admin.locator('input[name=csrf]').first().inputValue()
-  const form={csrf,value:'https://other.invalid'}
-  const post = origin=>ctx.request.post(base+'/control/domain',{headers:{Origin:origin},form})
-  assert.equal((await post('https://other.invalid')).status(),403)
-  assert.equal((await post(base)).status(),400)
-  assert.equal((await post(base)).status(),403)
-  await admin.reload()
   await testGuest(admin,base,true)
-  if(second) {
-    check('Switch public domain, redeem there and restore original domain')
-    const cancelled = await invite(admin,base)
-    await change(admin,second)
-    try {
-      const res=await get(book)
-      assert.equal(res.headers().location.replace(/#$/,''),second+book)
-      await testGuest(admin,second,false)
-    } finally {await change(admin,base)}
-    assert.equal((await ctx.request.post(base+'/redeem',{headers:{Origin:base},form:{ticket:new URL(cancelled).hash.slice(1)}})).status(),403)
-  }
   check('Administrator logout')
   await admin.click('header button')
   await admin.waitForURL(base+'/login')

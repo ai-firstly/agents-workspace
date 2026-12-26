@@ -25,7 +25,6 @@ pub fn register(r: &mut Router) {
     r.post("/login", sign_in);
     r.post("/redeem", redeem);
     r.post("/pair", pair);
-    r.post("/control/domain", domain);
     r.post("/control/invite", invite);
     r.post("/control/native-pair", native_pair);
     r.post("/control/t3/pair", t3_pair);
@@ -388,18 +387,7 @@ async fn control(s: App, Extension(Origin(base)): Extension<Origin>, h: HeaderMa
     } else {
         "浏览器会话最长 7 天，重启后需重登；原生 Orca 配对持久化保存，需在上方单独撤销。"
     };
-    let selected = s.domains.current();
-    let choices = s
-        .domains
-        .allowed
-        .iter()
-        .map(|d| {
-            format!(
-                "<option {}>{d}</option>",
-                if d == &selected { "selected" } else { "" }
-            )
-        })
-        .collect::<String>();
+    let origin = s.domains.origin();
     page(
         &include_str!("../../resources/control.html")
             .replace("@devices", &devices)
@@ -407,17 +395,7 @@ async fn control(s: App, Extension(Origin(base)): Extension<Origin>, h: HeaderMa
             .replace("@t3_section", &t3_section)
             .replace("@footer_note", footer_note)
             .replace("@token", &token)
-            .replace("@choices", &choices)
-            .replace("@selected", &selected)
-            .replace("@current", &base)
-            .replace(
-                "@disabled",
-                if s.domains.allowed.len() == 1 {
-                    "disabled"
-                } else {
-                    ""
-                },
-            ),
+            .replace("@origin", &origin),
     )
 }
 
@@ -439,33 +417,6 @@ fn authorize(
         return Err(Code::FORBIDDEN);
     }
     Ok(id)
-}
-async fn domain(
-    s: App,
-    Extension(Origin(base)): Extension<Origin>,
-    h: HeaderMap,
-    Form(d): Form<Action>,
-) -> Result<Reply, Code> {
-    authorize(&s, &base, &h, &d, true)?;
-    let value = d.value.ok_or(Code::BAD_REQUEST)?;
-    s.domains.set(&value).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::InvalidInput {
-            Code::BAD_REQUEST
-        } else {
-            Code::INTERNAL_SERVER_ERROR
-        }
-    })?;
-    s.auth.lock().unwrap().expire_invites();
-    let pending_id = s.pending_native_offer.lock().unwrap().take();
-    if let Some(device_id) = pending_id
-        && let Ok(list) = proxy::devices(&s).await
-        && list
-            .iter()
-            .any(|dev| dev.device_id == device_id && dev.last_seen_at.is_none())
-    {
-        let _ = proxy::revoke_device(&s, &device_id).await;
-    }
-    Ok(goto("/control"))
 }
 async fn revoke(
     s: App,
@@ -490,10 +441,6 @@ async fn revoke_runtime(
     authorize(&s, &base, &h, &d, true)?;
     let device_id = d.value.ok_or(Code::BAD_REQUEST)?;
     proxy::revoke_device(&s, &device_id).await?;
-    let mut pending = s.pending_native_offer.lock().unwrap();
-    if pending.as_deref() == Some(device_id.as_str()) {
-        *pending = None;
-    }
     Ok(goto("/control"))
 }
 
@@ -602,7 +549,7 @@ async fn invite(
     let id = authorize(&s, &base, &h, &d, true)?;
     let (link, token) = {
         let mut auth = s.auth.lock().unwrap();
-        let target = s.domains.current();
+        let target = s.domains.origin();
         if d.value.as_deref() != Some(&target) {
             return Err(Code::CONFLICT);
         }
@@ -628,14 +575,14 @@ async fn native_pair(
     Form(d): Form<Action>,
 ) -> Result<Reply, Code> {
     let id = authorize(&s, &base, &h, &d, true)?;
-    let target = s.domains.current();
+    let target = s.domains.origin();
     if d.value.as_deref() != Some(&target) {
         return Err(Code::CONFLICT);
     }
     let offer = proxy::pair(&s, &target).await?;
     let token = {
         let mut auth = s.auth.lock().unwrap();
-        if auth.admin(&base, &id) && s.domains.current() == target {
+        if auth.admin(&base, &id) {
             auth.issue(&base, &id)
         } else {
             None
@@ -645,7 +592,6 @@ async fn native_pair(
         let _ = proxy::revoke_device(&s, &offer.device_id).await;
         return Err(Code::FORBIDDEN);
     };
-    *s.pending_native_offer.lock().unwrap() = Some(offer.device_id.clone());
     Ok(reply(Json(serde_json::json!({
         "link": offer.pairing_url,
         "endpoint": offer.endpoint,
@@ -666,9 +612,6 @@ async fn redeem(
     Form(d): Form<Ticket>,
 ) -> Result<Reply, Code> {
     let mut a = s.auth.lock().unwrap();
-    if base != s.domains.current() {
-        return Err(Code::FORBIDDEN);
-    }
     let id = a.redeem(&base, &d.ticket).ok_or(Code::FORBIDDEN)?;
     if a.admin(&base, &session_id(&base, &h)) {
         a.logout(&id, false);
@@ -686,20 +629,13 @@ async fn pair(
     Form(d): Form<Action>,
 ) -> Result<Reply, Code> {
     let id = authorize(&s, &base, &h, &d, false)?;
-    if s.domains.current() != base {
-        return Err(Code::FORBIDDEN);
-    }
     let offer = proxy::pair(&s, &base).await?;
-    if !s.auth.lock().unwrap().valid(&base, &id) || s.domains.current() != base {
+    if !s.auth.lock().unwrap().valid(&base, &id) {
         return Err(Code::FORBIDDEN);
     }
     Ok(reply(offer.pairing_url))
 }
 async fn workspace(s: App, Extension(Origin(base)): Extension<Origin>, h: HeaderMap) -> Reply {
-    let active = s.domains.current();
-    if base != active {
-        return goto(&format!("{active}/web-index.html#"));
-    }
     let id = session_id(&base, &h);
     let nonce = s.auth.lock().unwrap().issue(&base, &id);
     let Some(nonce) = nonce else {

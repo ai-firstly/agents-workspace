@@ -30,7 +30,6 @@ pub struct Server {
     pub t3_pairing: tokio::sync::Mutex<()>,
     pub native_connections: Arc<Semaphore>,
     pub native_handshakes: Arc<Semaphore>,
-    pub pending_native_offer: Mutex<Option<String>>,
 }
 #[derive(Clone)]
 pub struct Origin(pub String);
@@ -50,7 +49,7 @@ pub fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
 
 pub async fn configure(port: u16) -> axum::Router {
     let domains = Arc::new(Domains::load(port));
-    let pass = std::env::var("ORCA_ADMIN_PASSWORD").expect("Missing ORCA_ADMIN_PASSWORD");
+    let pass = std::env::var("ADMIN_PASSWORD").expect("Missing ADMIN_PASSWORD");
     configure_with(domains, &pass).await
 }
 
@@ -61,18 +60,20 @@ pub(crate) async fn configure_with(domains: Arc<Domains>, pass: &str) -> axum::R
     let slot_for_services = t3_client_slot.clone();
     // The outer guard restricts exact host:port and the probe path. Laravel
     // separately checks DNS names and otherwise trusts only APP_URL.
-    let mut hosts: Vec<String> = domains
-        .allowed
-        .iter()
-        .map(|s| url::Url::parse(s).unwrap().host_str().unwrap().to_owned())
-        .collect();
-    hosts.push("healthcheck.railway.app".into());
+    let hosts = vec![
+        url::Url::parse(&domains.origin())
+            .unwrap()
+            .host_str()
+            .unwrap()
+            .to_owned(),
+        "healthcheck.railway.app".into(),
+    ];
     let app = Application::configure()
         .with_middleware(move |middleware, _| {
             middleware.trust_hosts(hosts);
         })
         .with_env("APP_KEY", auth::random()[..32].to_owned())
-        .with_env("APP_URL", domains.current())
+        .with_env("APP_URL", domains.origin())
         .with_env("APP_ENV", "production")
         .with_env("APP_DEBUG", "false")
         .with_services(move |app| {
@@ -98,7 +99,6 @@ pub(crate) async fn configure_with(domains: Arc<Domains>, pass: &str) -> axum::R
                 t3_pairing: tokio::sync::Mutex::new(()),
                 native_connections: Arc::new(Semaphore::new(MAX_NATIVE_CONNECTIONS)),
                 native_handshakes: Arc::new(Semaphore::new(MAX_NATIVE_HANDSHAKES)),
-                pending_native_offer: Mutex::new(None),
             };
             app.instance(server);
         })
@@ -156,14 +156,15 @@ async fn guard(State(domains): State<Arc<Domains>>, mut req: Request, next: Next
     if headers.get_all("host").iter().count() != 1 || req.uri().authority().is_some() {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    let origin = domains
-        .allowed
-        .iter()
-        .find(|s| s.split_once("://").unwrap().1 == host);
-    if origin.is_none() && !(health && host == "healthcheck.railway.app") {
+    let authorized = host_of(&domains.origin()) == host;
+    if !authorized && !(health && host == "healthcheck.railway.app") {
         return StatusCode::MISDIRECTED_REQUEST.into_response();
     }
-    let base = origin.cloned().unwrap_or_default();
+    let base = if authorized {
+        domains.origin()
+    } else {
+        String::new()
+    };
     let is_native_ws = req.method() == Method::GET
         && path == "/"
         && req.uri().query().is_none()
@@ -250,29 +251,24 @@ mod tests {
         tungstenite::{Message as WsMsg, client::IntoClientRequest},
     };
 
-    async fn spawn_test_gateway() -> (String, String, String, std::path::PathBuf) {
+    async fn spawn_test_gateway() -> String {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
             .await
             .unwrap();
         let port = listener.local_addr().unwrap().port();
         let base = format!("http://localhost:{port}");
-        let second = format!("http://127.0.0.1:{port}");
-        let file = std::env::temp_dir().join(format!("orca-sel-{}.json", auth::random()));
         let pass = auth::random();
-        let domains = Arc::new(Domains::new(
-            vec![base.clone(), second.clone()],
-            file.clone(),
-        ));
+        let domains = Arc::new(Domains::new_with_t3(base.clone(), None));
         let router = configure_with(domains, &pass).await;
         tokio::spawn(async move {
             axum::serve(listener, router).await.unwrap();
         });
-        (base, second, pass, file)
+        base
     }
 
     #[tokio::test]
     async fn gateway_security_boundaries_for_http_browser_and_native_ws() {
-        let (base, second, _pass, file) = spawn_test_gateway().await;
+        let base = spawn_test_gateway().await;
         let client = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
@@ -281,7 +277,7 @@ mod tests {
 
         // Unknown Host -> 421
         let res = client
-            .get(format!("{second}/login"))
+            .get(format!("{base}/login"))
             .header("host", "evil.invalid")
             .send()
             .await
@@ -348,7 +344,7 @@ mod tests {
         ));
 
         // Native WS with unknown Host -> 421
-        let mut req = format!("{}/", second.replacen("http", "ws", 1))
+        let mut req = format!("{}/", base.replacen("http", "ws", 1))
             .into_client_request()
             .unwrap();
         req.headers_mut()
@@ -372,8 +368,6 @@ mod tests {
             WsMsg::Close(Some(cf)) => assert_eq!(u16::from(cf.code), 4001),
             other => panic!("expected close 4001, got {other:?}"),
         }
-
-        let _ = std::fs::remove_file(file);
     }
 
     #[tokio::test]
@@ -461,18 +455,13 @@ mod tests {
         });
 
         // Full gateway host_dispatch check: Orca host does not leak T3, T3 host does not expose /control
-        let orca_file = std::env::temp_dir().join(format!("orca-t3-sel-{}.json", auth::random()));
         let orca_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
             .await
             .unwrap();
         let orca_port = orca_listener.local_addr().unwrap().port();
         let orca_base = format!("http://localhost:{orca_port}");
         let t3_base = format!("http://t3.localhost:{orca_port}");
-        let domains = Arc::new(Domains::new_with_t3(
-            vec![orca_base.clone()],
-            Some(t3_base),
-            orca_file.clone(),
-        ));
+        let domains = Arc::new(Domains::new_with_t3(orca_base.clone(), Some(t3_base)));
         let gw_router = configure_with(domains, &auth::random()).await;
         tokio::spawn(async move {
             axum::serve(orca_listener, gw_router).await.unwrap();
@@ -605,6 +594,5 @@ mod tests {
         } else {
             assert_eq!(res.status(), StatusCode::BAD_GATEWAY);
         }
-        let _ = std::fs::remove_file(orca_file);
     }
 }

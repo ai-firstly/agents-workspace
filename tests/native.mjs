@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 
 const execFileAsync = promisify(execFile)
-const [base = 'http://localhost:18297', second] = process.argv.slice(2)
+const [base = 'http://localhost:18297'] = process.argv.slice(2)
 const orcaBin = process.env.ORCA_BIN || '/Applications/Orca.app/Contents/Resources/bin/orca'
 const password = readFileSync(0, 'utf8').trim()
 const wsOrigin = url => url.replace(/^http/, 'ws')
@@ -58,15 +58,8 @@ const browser = await chromium.launch()
 let step = 'startup'
 const check = msg => { step = msg; console.log(msg) }
 const createdDeviceIds = []
-let domainChanged = false
 let adminPage = null
 let adminCtx = null
-
-async function changeDomain(page, target) {
-  await page.selectOption('select', target)
-  await page.click('form.select button')
-  await page.waitForFunction(url => document.querySelector('a.open')?.href === url, target + '/web-index.html')
-}
 
 async function generateNativeLink(page, expectedTarget) {
   const responsePromise = page.waitForResponse(r => r.url() === base + '/control/native-pair')
@@ -160,7 +153,7 @@ try {
     const webRes = await unauthCtx.request.get(base + '/web-index.html', { maxRedirects: 0, headers: authHeaders })
     assert.equal(webRes.status(), 303)
     const csrf = await adminPage.locator('input[name=csrf]').first().inputValue()
-    for (const path of ['/control/native-pair', '/control/revoke-runtime', '/control/domain', '/control/invite']) {
+    for (const path of ['/control/native-pair', '/control/revoke-runtime', '/control/invite']) {
       const r = await unauthCtx.request.post(base + path, {
         headers: { Origin: base, ...authHeaders },
         form: { csrf, value: base }
@@ -173,43 +166,14 @@ try {
   const remoteAdminRpc = await runOrca(profile1, ['pair', 'devices', '--environment', 'e2e-primary', '--json'], { expectFail: true })
   assert.equal(remoteAdminRpc.failed, true)
 
-  let secondOffer = null
-  let profile2 = null
-  if (second) {
-    check('5. Verify domain switch invalidates unused native link and issues link for second domain')
-    const unusedOnBase = await generateNativeLink(adminPage, base)
-    await changeDomain(adminPage, second)
-    domainChanged = true
-    const unusedAfterSwitch = await runOrca(profileReplay, ['status', '--pairing-code', unusedOnBase.link, '--json'], { expectFail: true })
-    assert.equal(unusedAfterSwitch.failed, true)
-
-    secondOffer = await generateNativeLink(adminPage, second)
-    profile2 = makeProfile()
-    const added2 = await runOrca(profile2, ['environment', 'add', '--name', 'e2e-secondary', '--pairing-code', secondOffer.link, '--json'])
-    assert.equal(added2.ok, true)
-    assert.equal(added2.result.environment.endpoints[0].endpoint, wsOrigin(second))
-    const status2 = await runOrca(profile2, ['status', '--environment', 'e2e-secondary', '--json'])
-    assert.equal(status2.ok, true)
-
-    check('6. Restore primary domain in control page')
-    await changeDomain(adminPage, base)
-    domainChanged = false
-  }
-
-  check('7. Revoke test native devices via /control and verify immediate disconnection/rejection')
+  check('5. Revoke test native devices via /control and verify immediate disconnection/rejection')
   assert.equal(await revokeRuntimeDevice(adminPage, first.deviceId), true)
   const afterRevoke1 = await runOrca(profile1, ['status', '--environment', 'e2e-primary', '--json'], { expectFail: true })
   assert.equal(afterRevoke1.failed, true)
-  if (secondOffer && profile2) {
-    assert.equal(await revokeRuntimeDevice(adminPage, secondOffer.deviceId), true)
-    const afterRevoke2 = await runOrca(profile2, ['status', '--environment', 'e2e-secondary', '--json'], { expectFail: true })
-    assert.equal(afterRevoke2.failed, true)
-  }
-
   // Logout test admin session
   await adminPage.click('header button')
   await adminPage.waitForURL(base + '/login')
-  console.log('PASS: native Orca pairing, RPC, replay rejection, privilege isolation, domain switch, and revocation')
+  console.log('PASS: native Orca pairing, RPC, replay rejection, privilege isolation, and revocation')
 } catch (error) {
   console.error('FAIL', step, error.name, error.message)
   process.exitCode = 1
@@ -217,10 +181,6 @@ try {
   // Best-effort cleanup of domain selection and any remaining test device IDs
   try {
     if (adminPage && !adminPage.isClosed()) {
-      if (domainChanged) {
-        await adminPage.goto(base + '/control').catch(() => {})
-        await changeDomain(adminPage, base).catch(() => {})
-      }
       for (const id of createdDeviceIds) {
         await revokeRuntimeDevice(adminPage, id).catch(() => {})
       }
