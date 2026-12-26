@@ -1,6 +1,6 @@
 # Agents Workspace
 
-[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/agents-workspace?utm_medium=integration&utm_source=button&utm_campaign=agents-workspace)
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/zLknWY?utm_medium=integration&utm_source=button&utm_campaign=agents-workspace)
 
 面向个人可信设备的自托管远程 AI 开发环境。控制面采用 [Laravel for Rust](https://github.com/laravel/rust-framework) 0.5.0；工作区、终端、配对和加密 RPC 使用 [Orca v1.4.323](https://github.com/stablyai/orca/releases/tag/v1.4.323) 官方 Linux 发行包，并以官方 `--supervise` 模式运行；可选在同一容器内并启 [T3 Code](https://github.com/pingdotgg/t3code)。
 
@@ -10,7 +10,7 @@
 
 ## Railway 模板部署
 
-点击上方 **Deploy on Railway** 按钮，或打开 [Railway 模板页](https://railway.com/deploy/agents-workspace) 直接部署。模板会创建：
+点击上方 **Deploy on Railway** 按钮，或打开 [Railway 模板页](https://railway.com/deploy/zLknWY) 直接部署。模板会创建：
 
 - 一个从此 GitHub 仓库构建 Dockerfile 的服务；
 - 一个挂载到 `/data` 的持久卷（默认 5 GB），保存项目、Orca 身份、工具配置和原生配对设备；

@@ -1,12 +1,12 @@
 # 交付与验收记录
 
-2026-12-26，北京时间 / 新加坡时间（UTC+8）。项目位于独立文件夹工作区。未发布 GitHub、未开 PR。
+2026-12-26，北京时间 / 新加坡时间（UTC+8）。GitHub 仓库：[ai-firstly/agents-workspace](https://github.com/ai-firstly/agents-workspace)（原 `ai-firstly/orca-workspace`）。
 
 ## 可直接使用的地址
 
 - **默认公开源（当前控制台保留选择）**：[管理员登录](https://orca.lagent.run/login) · [控制台](https://orca.lagent.run/control) · [工作区书签](https://orca.lagent.run/web-index.html) · [健康检查](https://orca.lagent.run/healthz)
 - **备用授权源（Railway 平台域名）**：[备用登录](https://orca-server.up.railway.app/login) · [备用控制台](https://orca-server.up.railway.app/control) · [健康检查](https://orca-server.up.railway.app/healthz)（当默认源为 `https://orca.lagent.run` 时，访问备用源 `/web-index.html` 会 303 跳转至 `https://orca.lagent.run/web-index.html#`）
-- **平台入口**：[Railway 服务](https://railway.com/project/b766f116-9054-4a3e-805e-4101d5a83ede/service/dc99f8b4-65b2-4cb3-9e5e-03643d793301?environmentId=12fc6dec-a20f-47b9-93cb-fae3dab32700) · [最新部署](https://railway.com/project/b766f116-9054-4a3e-805e-4101d5a83ede/service/dc99f8b4-65b2-4cb3-9e5e-03643d793301?id=a51e867c-89af-4c64-a5b1-d2be6606f375)（上一可回滚部署：`d1057aa2-0175-41a0-a257-66b9b56b5e1a`）
+- **平台入口**：[Railway 服务](https://railway.com/project/b766f116-9054-4a3e-805e-4101d5a83ede/service/dc99f8b4-65b2-4cb3-9e5e-03643d793301?environmentId=12fc6dec-a20f-47b9-93cb-fae3dab32700) · [最新部署](https://railway.com/project/b766f116-9054-4a3e-805e-4101d5a83ede/service/dc99f8b4-65b2-4cb3-9e5e-03643d793301?id=2e6e793d-a528-4d3f-b0f3-f1d4868d6726)（上一可回滚部署：`a51e867c-89af-4c64-a5b1-d2be6606f375`）
 
 在该服务的 Variables 中读取 `ORCA_ADMIN_PASSWORD`，登录后即可：
 - 点击 **生成一次性链接** 给新浏览器扫码或打开（2 分钟有效、仅可兑换一次、无管理权限）；
@@ -26,6 +26,25 @@
 | `.env.example`、`.dockerignore`、`.railwayignore`、`.gitignore` | 配置示例与上传边界 |
 | `package.json`、`pnpm-lock.yaml`、`tests/{browser.mjs,edge.mjs,native.mjs,t3.mjs,local.sh}` | pnpm 管理的 Playwright 1.58.2 浏览器验收、无凭据边界探针、本机真实 `orca` CLI 原生配对/RPC/切换/撤销验收、T3 Code 双端隔离验收与隔离 Docker 回归 |
 | `README.md`、`docs/{operations.md,acceptance.md,railway.graphql,railway.toml}` | 快速开始、运维与检查清单、验收报告、真实实例设置和旧格式参考 |
+
+## Agents Workspace 改名、pnpm 迁移、可选 T3 Code 支持与 Railway 生产/模板更新（2026-12-26 15:50–16:20 UTC+8）
+
+- **代码改名与 pnpm 迁移**：
+  - 删除 `package-lock.json`，迁移至 `pnpm-lock.yaml`（`packageManager: "pnpm@10.33.2"`），`package.json`、`Cargo.toml`、`Cargo.lock`、`Dockerfile`、`/usr/local/bin/agents-workspace`、`docker/start`、前端页面品牌（`resources/{login,control,guest,join}.html`）及 `README.md` / `RAILWAY_TEMPLATE.md` / `docs/operations.md` 全量更名为 `agents-workspace` / `Agents Workspace`。
+  - 本地验证全通：`cargo fmt --check`、`cargo test --locked`（15/15）、`cargo clippy --all-targets --locked -- -D warnings`、`pnpm install --frozen-lockfile`，以及完整隔离 Docker 回归 `bash tests/local.sh`（覆盖 `tests/edge.mjs`、`tests/browser.mjs`、`tests/t3.mjs`、`tests/native.mjs`、T3 崩溃隔离恢复与卷持久化重启）。
+- **GitHub 仓库改名与主分支合并**：
+  - 将 `ai-firstly/orca-workspace` 改名为 `ai-firstly/agents-workspace`（GitHub 保留旧路径 301 重定向），合并 `feat/t3code-support`（`7915083`）到 `main` 并推送 `origin/main`。
+- **Cloud Agents 生产部署与线上验收**：
+  - 将生产服务 `dc99f8b4-65b2-4cb3-9e5e-03643d793301` 更名为 `agents-workspace`，活动卷 `97f22d12-3b5c-42bd-aab5-5b7faa2f639b` 更名为 `agents-workspace-volume`（未触碰已解绑遗留卷 `48631179`、域名绑定与环境变量）；重启前已核实线上唯一 PTY 空闲且无在跑 agent。
+  - 白名单源码上传部署 **`2e6e793d-a528-4d3f-b0f3-f1d4868d6726`** 状态 `SUCCESS`、`stopped: false`，挂载原卷 `vol_nx1o5xl0cckbsd5w`，运行日志仅输出 `Gateway listening on 8080` 与 `Orca ready on loopback`（生产未配置 `T3CODE_PUBLIC_URL`，T3 Code 默认不启动）。
+  - `https://orca.lagent.run` 与 `https://orca-server.up.railway.app` 的 `/healthz`（200）、`/login`（200，标题 `管理员登录 · Agents Workspace`）及 `tests/edge.mjs` 全部通过；备用域名 `/web-index.html` 保持 `303` 跳转至 `https://orca.lagent.run/web-index.html#`。
+  - 独立临时浏览器登录两域名 `/control` 核实品牌、服务在线状态、双域名下拉项、`hasT3Card: 0`、1366/390/320px 零横向溢出及既有 6 条运行时设备原样保留，随后立即退出测试管理会话（零新增配对）。
+  - 本机既有原生配对 `orca.lagent.run` 直接执行 `orca status`（`appVersion: "1.4.323"`、`remoteUpdateSupport: {"installMode":"supervised-headless-serve","automatic":true,"reason":"available"}`）与 `orca repo list`（`/data/home/projects/workspace`）全部通过。
+- **Railway 模板更新**：
+  - 已发布市场模板 `fdb6fef2-a980-4afa-b6b6-0da743fbc1c2`（`code: orca-workspace`）已就地通过 `railway templates update` 更新为 `Agents Workspace` 描述与最新 `RAILWAY_TEMPLATE.md`。
+  - 模板源项目 `ef5e0de2-3228-48fe-bfd4-0b50369ac441`（服务 `e40da1fa-a391-4918-a25e-1a43b2757164`、卷 `865c17ef-f08e-4663-8b28-6e1aea31938b`）已更名为 `agents-workspace` / `agents-workspace-volume`；移除冗余字面量变量 `PORT` 后重部署 `f9248182-76b2-4a89-836a-9fab6490114e` 验证 `SUCCESS` 且 `/healthz` 返回 `200`。
+  - 基于该源项目重新生成 `agents-workspace` 模板 `29c23faf-4236-4c43-bef0-ea53bb32ee9b`（`code: zLknWY`），配置 `sizeMB: 5120`，核验 `serializedConfig` 指向 `https://github.com/ai-firstly/agents-workspace`、保留 `ORCA_ADMIN_PASSWORD` 的 `${{secret(64, "abcdef0123456789")}}` 且无空 `PORT` 必填项；公网访问 `https://railway.com/new/template/zLknWY` 与 `https://railway.com/deploy/zLknWY` 均返回 `200`（`Deploy agents-workspace`）。
+  - 因 Railway 工作区限流「每天仅可新发布 1 个模板」，`29c23faf-4236-4c43-bef0-ea53bb32ee9b` 的市场正式发布需在 2026-12-27 14:49 UTC+8 后执行 `railway templates publish`（届时按发布后的最终 `code` 同步 README 链接，并可决定是否下架旧 `orca-workspace` 模板）。
 
 ## Orca v1.4.323 升级与官方 `--supervise` 监督模式验收（2026-12-26 10:23–10:36 UTC+8）
 
