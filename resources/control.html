@@ -4,44 +4,77 @@
 <header><div class="brand"><span class="mark"></span>Agents Workspace</div>
 <form method="post" action="/logout"><input type="hidden" name="csrf" value="@token"><button class="plain">退出登录</button></form></header>
 <main>
-<section class="hero">
+<section class="hero @hero_class">
 <svg viewBox="0 0 490 250" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
 <defs><path id="wave" d="M-5 162 Q80 210 185 100 T490 118" fill="none" stroke="currentColor"/>
 <g id="group"><use href="#wave"/><use href="#wave" y="7"/><use href="#wave" y="14"/><use href="#wave" y="21"/><use href="#wave" y="28"/></g></defs>
 <use href="#group" y="-32"/><use href="#group" y="3"/><use href="#group" y="38"/><use href="#group" y="73"/><use href="#group" y="108"/><use href="#group" y="143"/>
 </svg>
-<div><strong id="live">正在检查服务</strong><h1>远程工作区</h1><p>@origin</p>
-<a class="open" href="@origin/web-index.html">打开 Orca <span>↗</span></a></div></section>
-<div class="grid">
-<article class="invite"><h2>登录新浏览器</h2>
-<p>在另一台设备的浏览器打开链接或扫码。仅限本人使用，持有者能读写文件并运行终端命令。</p>
-<button id="generate" class="primary" data-base="@origin">生成一次性链接</button>
-<p class="hint">2 分钟有效 · 仅可使用一次 · 无管理权限</p>
-<div id="ticket" hidden><img alt="一次性登录二维码" id="qr"><button id="copy">复制一次性链接</button><p id="remaining" role="status"></p></div>
-</article>
-<article class="links"><h2>常用地址</h2><p>首次登录成功后，收藏工作区地址即可。以下地址均不含凭据。</p>
-<div class="row"><div><b>工作区书签</b><a href="@origin/web-index.html">@origin/web-index.html</a></div><button data-copy>复制</button></div>
-<div class="row"><div><b>控制台</b><a href="@origin/control">@origin/control</a></div><button data-copy>复制</button></div>
-</article>
+<div class="hero-body">
+<div class="hero-status"><strong id="live">@orca_status</strong>@hero_t3_status</div>
+<h1>远程工作区</h1>
+<p class="hero-sub">@hero_subtitle</p>
+<div class="hero-actions">
+<a class="open open-orca" href="@origin/web-index.html">打开 Orca <span>↗</span></a>
+@hero_t3_action
 </div>
-<article class="native"><h2>原生 Orca 客户端（添加服务器）</h2>
-<p>在桌面端 Orca 打开 <b>设置 → Remote Orca Servers → 添加服务器</b>，粘贴生成的 <code>orca://pair?code=...</code> 访问链接（或在 CLI 使用 <code>orca environment add</code> / <code>--pairing-code</code>）。生成时自动绑定公开域名 <code>@origin</code>。</p>
-<div class="native-actions"><button id="generate-native" class="primary" data-base="@origin">生成原生访问链接</button></div>
-<p class="hint">首次添加时自动兑换为独立凭据并作废原链接 · 仅授权工作区，无控制台权限</p>
+</div>
+</section>
+
+<section class="@workspaces_class" aria-label="工作区入口与配对">
+<article class="workspace-card orca-card">
+<div class="ws-head">
+<div class="ws-title"><span class="ws-badge ws-badge-orca" aria-hidden="true">O</span><div><h2>Orca</h2><span class="ws-role">桌面端 · CLI · 网页端</span></div></div>
+<a class="ws-launch" href="@origin/web-index.html">打开 ↗</a>
+</div>
+<div class="ws-url"><a href="@origin/web-index.html">@origin</a><button data-copy type="button">复制</button></div>
+
+<div class="ws-block">
+<h3>浏览器一次性登录</h3>
+<p>在另一台设备打开链接或扫码登录，持有者可读写文件并运行终端。</p>
+<button id="generate" class="primary" data-base="@origin" type="button">生成一次性链接</button>
+<p class="hint">2 分钟有效 · 仅可使用一次 · 无管理权限</p>
+<div id="ticket" hidden><img alt="一次性登录二维码" id="qr"><button id="copy" type="button">复制一次性链接</button><p id="remaining" role="status"></p></div>
+</div>
+
+<div class="ws-block">
+<h3>原生客户端 / CLI 配对</h3>
+<p>在桌面端 <b>设置 → Remote Orca Servers → 添加服务器</b> 粘贴 <code>orca://pair?code=...</code>，或使用 CLI <code>orca environment add</code>。</p>
+<button id="generate-native" class="tonal tonal-orca" data-base="@origin" type="button">生成原生访问链接</button>
+<p class="hint">首次添加时自动兑换为独立凭据并作废原链接</p>
 <div id="native-offer" hidden>
 <div class="row"><div><b>目标地址（凭据已隐藏）</b><p id="native-endpoint" role="status"></p></div><button id="copy-native" type="button">复制访问链接</button></div>
 <p class="hint">像密码一样妥善保管，勿分享给他人；离开本页后自动清除。</p>
 </div>
+</div>
 </article>
-<article class="devices"><details><summary>已登录的浏览器（网关会话）</summary>
+@t3_workspace_card
+</section>
+
+<article class="quick-links">
+<div class="quick-head"><h2>常用地址</h2><span>以下地址均不含凭据，可放心收藏</span></div>
+<div class="@quick_grid_class">
+<div class="link-item"><div><b>Orca 网页端</b><a href="@origin/web-index.html">@origin/web-index.html</a></div><button data-copy type="button">复制</button></div>
+@t3_quick_link
+<div class="link-item"><div><b>管理控制台</b><a href="@origin/control">@origin/control</a></div><button data-copy type="button">复制</button></div>
+</div>
+</article>
+
+<section class="sessions-section" aria-label="设备与会话管理">
+<div class="section-head"><h2>设备与会话管理</h2><span>@session_summary</span></div>
+<article class="devices"><details><summary><span>已登录的浏览器（网关会话）</span><em class="count">@device_count</em></summary>
 <p>按登录时间排列，刷新后可查看最新记录。网关会话最长 7 天有效，服务重启后清空。撤销后，该浏览器将无法继续访问，现有连接将在下一次检查时断开。</p>
 <form action="/control/revoke" method="post"><input name="csrf" type="hidden" value="@token">@devices</form>
 </details></article>
-<article class="runtime-devices"><details><summary>Orca 已配对设备与访问链接（运行时）</summary>
-<p>包含已配对的原生 Orca 客户端、未使用的访问链接以及浏览器底层运行时凭据。记录持久化在数据卷中，不受服务重启影响；撤销后立即断开活动连接并永久失效。</p>
+<div class="@runtime_grid_class">
+<article class="runtime-devices"><details><summary><span>Orca 已配对设备与访问链接</span><em class="count">@runtime_count</em></summary>
+<p>包含已配对的原生 Orca 客户端、未使用的访问链接以及浏览器底层运行时凭据。记录持久化在 <code>/data</code> 卷中，不受服务重启影响；撤销后立即断开活动连接并永久失效。</p>
 <form action="/control/revoke-runtime" method="post"><input name="csrf" type="hidden" value="@token">@runtime_devices</form>
 </details></article>
-@t3_section
+@t3_sessions_card
+</div>
+</section>
+
 <footer><span>@footer_note</span>
 <form id="all" method="post" action="/logout"><input type="hidden" name="csrf" value="@token"><button class="plain" name="value" value="all">退出所有浏览器</button></form></footer>
 <p id="toast" role="status" hidden></p>

@@ -127,11 +127,11 @@ if (location.pathname === '/join') {
     }
   }
   byId('all').onsubmit = () => confirm('退出包括当前浏览器在内的所有网关浏览器会话，并作废未使用的浏览器邀请？（不影响已配对的原生 Orca 或 T3 Code 设备）')
-  fetch('/healthz').then(r => {
-    byId('live').textContent = r.ok ? '服务在线' : '正在启动'
-    byId('live').classList.toggle('online', r.ok)
-  }).catch(() => { byId('live').textContent = '连接中断' })
   const t3Live = byId('t3-live')
+  fetch('/healthz').then(r => {
+    byId('live').textContent = t3Live ? (r.ok ? 'Orca 在线' : 'Orca 正在启动') : (r.ok ? '服务在线' : '正在启动')
+    byId('live').classList.toggle('online', r.ok)
+  }).catch(() => { byId('live').textContent = t3Live ? 'Orca 连接中断' : '连接中断' })
   if (t3Live) {
     fetch('/control/t3/status').then(r => r.ok ? r.json() : Promise.reject()).then(data => {
       t3Live.textContent = data.ready ? 'T3 Code 在线' : 'T3 Code 正在启动'

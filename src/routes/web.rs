@@ -293,40 +293,56 @@ fn render_t3_sessions(sessions: Result<Vec<t3_proxy::T3Session>, Code>) -> Strin
     }
 }
 
-fn render_t3_section(
-    origin: Option<&str>,
+fn render_t3_workspace_card(t3_origin: &str) -> String {
+    let t3_origin_esc = escape_html(t3_origin);
+    format!(
+        r#"<article class="workspace-card t3-card">
+<div class="ws-head">
+<div class="ws-title"><span class="ws-badge ws-badge-t3" aria-hidden="true">T3</span><div><h2>T3 Code</h2><span class="ws-role">网页端 · 桌面端 · 手机端</span></div></div>
+<a class="ws-launch" href="{t3_origin_esc}">打开 ↗</a>
+</div>
+<div class="ws-url"><a href="{t3_origin_esc}">{t3_origin_esc}</a><button data-copy type="button">复制</button></div>
+
+<div class="ws-block">
+<h3>配对链接（网页 / 桌面端 / 手机端）</h3>
+<p>独立域名访问，状态保存在 <code>/data/home/.t3</code>，与 Orca 网关会话互不影响。</p>
+<button id="generate-t3" class="primary primary-t3" data-base="{t3_origin_esc}" type="button">生成 T3 配对链接</button>
+<p class="hint">10 分钟有效 · 仅可使用一次 · 每台设备或 Peer Link 需各自生成</p>
+<div id="t3-offer" hidden>
+<img alt="T3 Code 一次性配对二维码" id="t3-qr">
+<div class="row"><div><b>目标地址（凭据已隐藏）</b><p id="t3-endpoint" role="status"></p></div><button id="copy-t3-url" type="button">复制网页链接</button></div>
+<div class="row"><div><b>桌面端 / 手机端（<code>t3code://pair</code>）</b><p>打开 T3 Code 客户端粘贴或扫码连接。</p></div><button id="copy-t3-app" type="button">复制 App 链接</button></div>
+<p class="hint">像密码一样妥善保管，勿分享给他人；离开本页后自动清除。</p>
+</div>
+</div>
+
+<div class="ws-block ws-meta">
+<h3>连接方式与共享目录</h3>
+<ul class="ws-guide">
+<li><b>网页端</b>：打开生成的网页链接或扫描二维码登录。</li>
+<li><b>桌面端 / 手机端</b>：粘贴 <code>t3code://pair</code> 链接或配对码；添加远端后端与 Peer Link 请分别生成新码。</li>
+<li><b>共享工作区</b>：与 Orca 共享 <code>/data/home/projects/workspace</code> 与 CLI 登录态（<code>~/.codex</code>、<code>~/.claude</code>），并行操作建议分目录或使用 Git worktree。</li>
+</ul>
+</div>
+</article>"#
+    )
+}
+
+fn render_t3_sessions_card(
     token: &str,
-    ready: bool,
     pairings: Result<Vec<t3_proxy::T3Pairing>, Code>,
     sessions: Result<Vec<t3_proxy::T3Session>, Code>,
 ) -> String {
-    let Some(t3_origin) = origin else {
-        return String::new();
-    };
-    let t3_origin_esc = escape_html(t3_origin);
-    let badge_class = if ready { "online" } else { "" };
-    let badge_text = if ready {
-        "T3 Code 在线"
-    } else {
-        "T3 Code 正在启动"
+    let count = match (&pairings, &sessions) {
+        (Ok(p), Ok(s)) => format!("{} 链接 / {} 会话", p.len(), s.len()),
+        (Ok(p), Err(_)) => format!("{} 链接", p.len()),
+        (Err(_), Ok(s)) => format!("{} 会话", s.len()),
+        (Err(_), Err(_)) => "暂不可用".to_owned(),
     };
     let pairings_html = render_t3_pairings(pairings);
     let sessions_html = render_t3_sessions(sessions);
     format!(
-        r#"<article class="t3-card">
-<div class="card-head"><h2>T3 Code 工作区</h2><strong id="t3-live" class="{badge_class}">{badge_text}</strong></div>
-<p>独立域名 <code>{t3_origin_esc}</code>，与 Orca 共享 <code>/data/home/projects/workspace</code> 与 CLI 登录态（<code>~/.codex</code>、<code>~/.claude</code>），状态独立保存在 <code>/data/home/.t3</code>。同时使用两端时建议分目录或使用 Git worktree。</p>
-<div class="row"><div><b>T3 Code 网页入口</b><a href="{t3_origin_esc}">{t3_origin_esc}</a></div><button data-copy type="button">复制</button></div>
-<div class="native-actions"><button id="generate-t3" class="primary" data-base="{t3_origin_esc}" type="button">生成 T3 配对链接</button></div>
-<p class="hint">10 分钟有效 · 仅可使用一次 · 独立于 Orca 域名切换与网关会话</p>
-<div id="t3-offer" hidden>
-<img alt="T3 Code 一次性配对二维码" id="t3-qr">
-<div class="row"><div><b>目标地址（凭据已隐藏）</b><p id="t3-endpoint" role="status"></p></div><button id="copy-t3-url" type="button">复制网页链接</button></div>
-<div class="row"><div><b>桌面端 / 手机端链接（<code>t3code://pair</code>）</b><p>打开 T3 Code 客户端粘贴或扫码连接。</p></div><button id="copy-t3-app" type="button">复制 App 链接</button></div>
-<p class="hint">像密码一样妥善保管，勿分享给他人；离开本页后自动清除。</p>
-</div>
-</article>
-<article class="t3-sessions"><details><summary>T3 Code 配对链接与已授权会话（运行时）</summary>
+        r#"<article class="t3-sessions"><details><summary><span>T3 Code 配对链接与已授权会话</span><em class="count">{count}</em></summary>
 <p>记录持久化在 <code>/data/home/.t3</code> 中，不受服务重启影响；撤销后立即断开连接并失效。</p>
 <h3 class="subhead">未使用配对链接</h3>
 <form action="/control/t3/revoke-pairing" method="post"><input name="csrf" type="hidden" value="{token}">{pairings_html}</form>
@@ -338,7 +354,7 @@ fn render_t3_section(
 
 async fn control(s: App, Extension(Origin(base)): Extension<Origin>, h: HeaderMap) -> Reply {
     let id = session_id(&base, &h);
-    let (token, devices) = {
+    let (token, devices, device_count) = {
         let mut auth = s.auth.lock().unwrap();
         if !auth.valid(&base, &id) {
             return goto("/login");
@@ -352,7 +368,9 @@ async fn control(s: App, Extension(Origin(base)): Extension<Origin>, h: HeaderMa
                 page(&include_str!("../../resources/guest.html").replace("@token", &token)),
             ));
         }
-        let devices = auth.browsers(&id).into_iter()
+        let browsers = auth.browsers(&id);
+        let device_count = browsers.len();
+        let devices = browsers.into_iter()
             .map(|(device,origin,admin,seconds,current)| {
                 let role = if admin {"管理员"} else {"工作区"};
                 let elapsed = match seconds {
@@ -368,31 +386,97 @@ async fn control(s: App, Extension(Origin(base)): Extension<Origin>, h: HeaderMa
                 format!(r#"<div class="row"><div><b>{role} · {elapsed}登录</b><p>{origin} · {device}</p></div>{action}</div>"#)
             })
             .collect::<String>();
-        (token, devices)
+        (token, devices, device_count)
     };
-    let runtime_devices = render_runtime_devices(proxy::devices(&s).await);
+    let runtime_list = proxy::devices(&s).await;
+    let runtime_count = match &runtime_list {
+        Ok(list) => list.len().to_string(),
+        Err(_) => "暂不可用".to_owned(),
+    };
+    let runtime_devices = render_runtime_devices(runtime_list);
     let t3_origin = s.domains.t3_origin.as_deref();
-    let t3_section = if t3_origin.is_some() {
+    let origin = s.domains.origin();
+    let (
+        hero_class,
+        orca_status,
+        hero_t3_status,
+        hero_subtitle,
+        hero_t3_action,
+        workspaces_class,
+        t3_workspace_card,
+        quick_grid_class,
+        t3_quick_link,
+        session_summary,
+        runtime_grid_class,
+        t3_sessions_card,
+        footer_note,
+    ) = if let Some(t3_url) = t3_origin {
         let (t3_ready, t3_pairings, t3_sessions) = tokio::join!(
             t3_proxy::ready(&s),
             t3_proxy::pairings(&s),
             t3_proxy::sessions(&s)
         );
-        render_t3_section(t3_origin, &token, t3_ready, t3_pairings, t3_sessions)
+        let t3_url_esc = escape_html(t3_url);
+        let badge_class = if t3_ready { "online" } else { "" };
+        let badge_text = if t3_ready {
+            "T3 Code 在线"
+        } else {
+            "T3 Code 正在启动"
+        };
+        (
+            "",
+            "正在检查 Orca",
+            format!(r#"<strong id="t3-live" class="{badge_class}">{badge_text}</strong>"#),
+            "Orca 与 T3 Code 共享 /data/home/projects/workspace 与 CLI 登录态".to_owned(),
+            format!(
+                r#"<a class="open open-t3" href="{t3_url_esc}">打开 T3 Code <span>↗</span></a>"#
+            ),
+            "workspaces",
+            render_t3_workspace_card(t3_url),
+            "quick-grid",
+            format!(
+                r#"<div class="link-item"><div><b>T3 Code 网页端</b><a href="{t3_url_esc}">{t3_url_esc}</a></div><button data-copy type="button">复制</button></div>"#
+            ),
+            "网关会话与两端持久化运行时记录分开管理，互不影响",
+            "runtime-grid",
+            render_t3_sessions_card(&token, t3_pairings, t3_sessions),
+            "浏览器会话最长 7 天，重启后需重登；Orca 与 T3 Code 配对分别持久化保存，需在上方单独撤销。",
+        )
     } else {
-        String::new()
+        (
+            "hero-solo",
+            "正在检查服务",
+            String::new(),
+            escape_html(&origin),
+            String::new(),
+            "workspaces solo",
+            String::new(),
+            "quick-grid cols-2",
+            String::new(),
+            "网关会话与 Orca 持久化运行时记录分开管理",
+            "runtime-grid solo",
+            String::new(),
+            "浏览器会话最长 7 天，重启后需重登；原生 Orca 配对持久化保存，需在上方单独撤销。",
+        )
     };
-    let footer_note = if t3_origin.is_some() {
-        "浏览器会话最长 7 天，重启后需重登；Orca 与 T3 Code 配对分别持久化保存，需在上方单独撤销。"
-    } else {
-        "浏览器会话最长 7 天，重启后需重登；原生 Orca 配对持久化保存，需在上方单独撤销。"
-    };
-    let origin = s.domains.origin();
     page(
         &include_str!("../../resources/control.html")
+            .replace("@hero_class", hero_class)
+            .replace("@orca_status", orca_status)
+            .replace("@hero_t3_status", &hero_t3_status)
+            .replace("@hero_subtitle", &hero_subtitle)
+            .replace("@hero_t3_action", &hero_t3_action)
+            .replace("@workspaces_class", workspaces_class)
+            .replace("@t3_workspace_card", &t3_workspace_card)
+            .replace("@quick_grid_class", quick_grid_class)
+            .replace("@t3_quick_link", &t3_quick_link)
+            .replace("@session_summary", session_summary)
+            .replace("@runtime_grid_class", runtime_grid_class)
+            .replace("@t3_sessions_card", &t3_sessions_card)
+            .replace("@device_count", &device_count.to_string())
+            .replace("@runtime_count", &runtime_count)
             .replace("@devices", &devices)
             .replace("@runtime_devices", &runtime_devices)
-            .replace("@t3_section", &t3_section)
             .replace("@footer_note", footer_note)
             .replace("@token", &token)
             .replace("@origin", &origin),
