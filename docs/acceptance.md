@@ -4,16 +4,15 @@
 
 ## 可直接使用的地址
 
-- **默认公开源（当前控制台保留选择）**：[管理员登录](https://orca.lagent.run/login) · [控制台](https://orca.lagent.run/control) · [工作区书签](https://orca.lagent.run/web-index.html) · [健康检查](https://orca.lagent.run/healthz)
-- **备用授权源（Railway 平台域名）**：[备用登录](https://orca-server.up.railway.app/login) · [备用控制台](https://orca-server.up.railway.app/control) · [健康检查](https://orca-server.up.railway.app/healthz)（当默认源为 `https://orca.lagent.run` 时，访问备用源 `/web-index.html` 会 303 跳转至 `https://orca.lagent.run/web-index.html#`）
-- **平台入口**：[Railway 服务](https://railway.com/project/b766f116-9054-4a3e-805e-4101d5a83ede/service/dc99f8b4-65b2-4cb3-9e5e-03643d793301?environmentId=12fc6dec-a20f-47b9-93cb-fae3dab32700) · [最新部署](https://railway.com/project/b766f116-9054-4a3e-805e-4101d5a83ede/service/dc99f8b4-65b2-4cb3-9e5e-03643d793301?id=2e6e793d-a528-4d3f-b0f3-f1d4868d6726)（上一可回滚部署：`a51e867c-89af-4c64-a5b1-d2be6606f375`）
+- **Orca 公开源（唯一授权源）**：[管理员登录](https://orca.lagent.run/login) · [控制台](https://orca.lagent.run/control) · [工作区书签](https://orca.lagent.run/web-index.html) · [健康检查](https://orca.lagent.run/healthz)
+- **平台入口**：[Railway 服务](https://railway.com/project/b766f116-9054-4a3e-805e-4101d5a83ede/service/dc99f8b4-65b2-4cb3-9e5e-03643d793301?environmentId=12fc6dec-a20f-47b9-93cb-fae3dab32700) · [最新部署](https://railway.com/project/b766f116-9054-4a3e-805e-4101d5a83ede/service/dc99f8b4-65b2-4cb3-9e5e-03643d793301?id=51e2c0b8-0e17-4c36-a91d-41bd1c7d472e)（上一可回滚部署：`8ab96d42-01e4-44dc-a775-d3c6fda4904a`）
 
-在该服务的 Variables 中读取 `ORCA_ADMIN_PASSWORD`，登录后即可：
+在该服务的 Variables 中读取 `ADMIN_PASSWORD`，登录后即可：
 - 点击 **生成一次性链接** 给新浏览器扫码或打开（2 分钟有效、仅可兑换一次、无管理权限）；
-- 点击 **生成原生访问链接** 复制 `orca://pair?code=...` 给原生 Orca 桌面端（设置 → Remote Orca Servers → 添加服务器）或 `orca` CLI（`orca environment add` / `--pairing-code`），自动绑定控制台当前选中的公开域名，首次添加后自动兑换独立凭据并作废原链接。
+- 点击 **生成原生访问链接** 复制 `orca://pair?code=...` 给原生 Orca 桌面端（设置 → Remote Orca Servers → 添加服务器）或 `orca` CLI（`orca environment add` / `--pairing-code`），端点为当前 Orca 公开源，首次添加后自动兑换独立凭据并作废原链接。
 - 在控制台分栏管理 **已登录的浏览器（网关会话）** 与 **Orca 已配对设备与访问链接（运行时）**。**浏览器网关会话最长有效期为 7 天，服务重启、更新环境变量或重新部署后需重新登录**；原生 Orca 配对持久化保存在 `/data` 卷中，撤销后立即断开连接并永久失效。
 
-默认优先取 `ORCA_PUBLIC_URL`（当前已设为 `https://orca.lagent.run`）。未配置时回退到 Railway 的 `RAILWAY_PUBLIC_DOMAIN`，本地缺省为 `http://localhost:$PORT`。额外可选源写在 `ORCA_ALLOWED_URLS`（当前已设为 `https://orca-server.up.railway.app`）。**域名发生任何变化时，必须同步更新 `ORCA_PUBLIC_URL` / `ORCA_ALLOWED_URLS` 并等待部署就绪，否则网关会因 `Host` 不在允许列表而返回 `421 Misdirected Request`。** 以后在已授权域名之间切换，只需在控制台 **链接域名** 选择目标地址并点击 **保存域名**，无需重启或重新构建。跨域需重新登录，不迁移 Cookie 或配对资料。详见 [运维手册与检查清单](operations.md)。
+Orca 只认单一公开源：默认优先取 `ORCA_PUBLIC_URL`（当前已设为 `https://orca.lagent.run`），未配置时回退到 Railway 注入的 `RAILWAY_PUBLIC_DOMAIN`，本地缺省 `http://localhost:$PORT`。**域名发生任何变化时，必须同步更新 `ORCA_PUBLIC_URL` 并等待部署就绪，否则网关会因 `Host` 不匹配而返回 `421 Misdirected Request`**（Railway 平台域名 `orca-server.up.railway.app` 自 2026-12-26 起即处于此状态，属预期）。`ORCA_ALLOWED_URLS` 已废弃。详见 [运维手册与检查清单](operations.md)。
 
 ## 文件与版本
 
@@ -26,6 +25,15 @@
 | `.env.example`、`.dockerignore`、`.railwayignore`、`.gitignore` | 配置示例与上传边界 |
 | `package.json`、`pnpm-lock.yaml`、`tests/{browser.mjs,edge.mjs,native.mjs,t3.mjs,local.sh}` | pnpm 管理的 Playwright 1.58.2 浏览器验收、无凭据边界探针、本机真实 `orca` CLI 原生配对/RPC/切换/撤销验收、T3 Code 双端隔离验收与隔离 Docker 回归 |
 | `README.md`、`docs/{operations.md,acceptance.md,railway.graphql,railway.toml}` | 快速开始、运维与检查清单、验收报告、真实实例设置和旧格式参考 |
+
+## 单域名化、`ADMIN_PASSWORD` 改名与 Railway 模板重生成（2026-12-26 17:00–17:40 UTC+8）
+
+- **代码改造**（提交 `5df3389`，推送至 `main`）：彻底移除 `ORCA_ALLOWED_URLS` 多源授权与控制台域名切换（`/control/domain` 路由、`selection.json` 持久化、跨域邀请/配对失效逻辑、模板下拉 UI 全部移除）；Orca 改为只认单一公开源；遗留 `ORCA_ALLOWED_URLS` 仅在启动日志警告并忽略。`ORCA_ADMIN_PASSWORD` 改名 `ADMIN_PASSWORD`（网关同时保护 Orca 与 T3 Code 管理面）。README 重写为 Orca + T3 Code 双客户端能力对照；`operations.md` 检查清单按单域名重写。
+- **本地验证**：`cargo fmt`/`test`（14/14）/`clippy -D warnings` 全净；`bash tests/local.sh` 隔离 Docker 全量回归一次通过（edge、浏览器全流程、T3 双端隔离、原生配对/RPC/撤销、崩溃隔离、卷持久化）。
+- **生产变量迁移（零停机、零口令轮换）**：全程 `--skip-deploys`——先复制原值设 `ADMIN_PASSWORD`（64 字符不变，用户口令零影响），`railway up` 部署 `8ab96d42` SUCCESS 后删除 `ORCA_ADMIN_PASSWORD` 与 `ORCA_ALLOWED_URLS`。实测 Railway 变量删除不触发重部署；运行中实例始终持原快照，无 crash 窗口。
+- **生产验收**：`orca.lagent.run` `/healthz`、`/login` 均 200，`tests/edge.mjs` PASS；`tests/browser.mjs` 生产全流程 PASS（登录/邀请/兑换/真实 WS/终端无泄露/精确撤销/登出）；`tests/native.mjs` 生产 PASS（真实 `orca` CLI 配对、`supervised-headless-serve`/`available`、重放拒绝、权限隔离、撤销即失效）；`orca-server.up.railway.app` 按预期返回 421。
+- **Railway 模板重生成**：`templates create` 要求服务连接 GitHub source（临时连接 `ai-firstly/agents-workspace`@main，触发了一次同代码部署 `51e2c0b8` SUCCESS，生成后即断开恢复手动 `railway up` 模式）。实测：`${{secret(64, "abcdef0123456789")}}` 写入服务变量后列表 API 显示解析值，但 templateGenerate 捕获原始表达式；字面量变量在模板中变空必填项，故生成前临时摘除 `ORCA_PUBLIC_URL`/`PORT`（`--skip-deploys`，生成后秒级恢复并核验）。新模板 `23f0c437-9dd2-42ea-b432-381d709491aa`（code `tRRIcf`，UNPUBLISHED）变量仅含 `ADMIN_PASSWORD` 的 secret 函数，经 `templateVolumeUpdate` 补齐 `sizeMB: 5120`，networking/healthcheck/卷挂载与旧模板逐项一致；`/new/template/tRRIcf` 与 `/deploy/tRRIcf` 均 200。已删除变量名过时、对新代码必然 crash 的旧草稿 `zLknWY`。
+- **遗留事项**：`tRRIcf` 的市场正式发布受「每天仅可新发布 1 个模板」限流，需在 2026-12-27 14:49 UTC+8 后执行 `railway templates publish`（届时命名 `agents-workspace`、补分类与 `RAILWAY_TEMPLATE.md` 描述，并复核发布后最终 code）；已发布的旧市场模板 `orca-workspace` 对新代码同样变量名过时，是否提前下架待用户决策。
 
 ## Agents Workspace 改名、pnpm 迁移、可选 T3 Code 支持与 Railway 生产/模板更新（2026-12-26 15:50–16:20 UTC+8）
 
