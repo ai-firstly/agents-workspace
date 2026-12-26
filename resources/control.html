@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>控制台 · Orca Workspace</title><style>@style</style><script src="/portal.js" defer></script></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>控制台 · Agents Workspace</title><style>@style</style><script src="/portal.js" defer></script></head>
 <body><div class="wrap">
-<header><div class="brand"><span class="mark"></span>Orca Workspace</div>
+<header><div class="brand"><span class="mark"></span>Agents Workspace</div>
 <form method="post" action="/logout"><input type="hidden" name="csrf" value="@token"><button class="plain">退出登录</button></form></header>
 <main>
 <section class="hero">
@@ -50,7 +50,8 @@
 <p>包含已配对的原生 Orca 客户端、未使用的访问链接以及浏览器底层运行时凭据。记录持久化在数据卷中，不受服务重启影响；撤销后立即断开活动连接并永久失效。</p>
 <form action="/control/revoke-runtime" method="post"><input name="csrf" type="hidden" value="@token">@runtime_devices</form>
 </details></article>
-<footer><span>浏览器会话最长 7 天，重启后需重登；原生 Orca 配对持久化保存，需在上方单独撤销。</span>
+@t3_section
+<footer><span>@footer_note</span>
 <form id="all" method="post" action="/logout"><input type="hidden" name="csrf" value="@token"><button class="plain" name="value" value="all">退出所有浏览器</button></form></footer>
 <p id="toast" role="status" hidden></p>
 </main></div></body></html>

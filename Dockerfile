@@ -20,18 +20,32 @@ RUN set -eu; case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
     echo "$hash  package" | sha256sum -c - && chmod +x package && ./package --appimage-extract >/dev/null; \
     test -s squashfs-root/resources/app.asar.unpacked/out/renderer/web-index.html
 
+FROM base AS official_t3
+ARG TARGETARCH
+WORKDIR /release-t3
+RUN set -eu; case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
+    amd64) asset=t3-0.1.18-linux-x64.tar.gz; hash=f0e117ca1fd9319a6161db432f99db7f51ef26d59e1efdb5dd3001eab97f75b2 ;; \
+    arm64) asset=t3-0.1.18-linux-arm64.tar.gz; hash=2ca70437fa3e5ab01db0c9f97a8d4a8e9cd5f774815522816536f1ba6ed09bb5 ;; \
+    *) exit 1 ;; esac; \
+    curl --proto '=https' --retry 4 --retry-all-errors -fsSL "https://github.com/pingdotgg/t3code/releases/download/v0.1.18/$asset" -o package.tar.gz; \
+    echo "$hash  package.tar.gz" | sha256sum -c - && mkdir -p /opt/t3 && tar -xzf package.tar.gz --strip-components=1 -C /opt/t3; \
+    test -x /opt/t3/t3 && test -s /opt/t3/client/index.html
+
 FROM rust:1.100-bookworm AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 RUN mkdir src && echo 'fn main(){}' >src/main.rs && cargo build --locked -j 4 && rm -rf src
 COPY src src
 COPY resources resources
-RUN touch src/main.rs && cargo build --locked -j 4 && strip target/debug/orca-workspace
+RUN touch src/main.rs && cargo build --locked -j 4 && strip target/debug/agents-workspace
 
 FROM tools
 COPY --from=official /release/squashfs-root /opt/orca
-COPY --from=build /src/target/debug/orca-workspace /usr/local/bin/orca-workspace
+COPY --from=official_t3 /opt/t3 /opt/t3
+COPY --from=build /src/target/debug/agents-workspace /usr/local/bin/agents-workspace
 COPY docker/ /opt/host/
-RUN ln -s /opt/orca/resources/bin/orca-ide /usr/local/bin/orca-ide
+RUN chmod 755 /opt/host/start \
+    && ln -s /opt/orca/resources/bin/orca-ide /usr/local/bin/orca-ide \
+    && ln -s /opt/t3/t3 /usr/local/bin/t3
 WORKDIR /opt/host
 ENTRYPOINT ["/usr/bin/tini","-g","--","/bin/bash","/opt/host/start"]

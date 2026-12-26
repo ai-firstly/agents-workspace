@@ -1,7 +1,7 @@
 use crate::{
     app::{Origin, Server},
     auth::{TTL, cookie, session_id},
-    proxy,
+    proxy, t3_proxy,
 };
 use axum::{
     Json,
@@ -16,6 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub fn register(r: &mut Router) {
     r.get("/", root);
     r.get("/control", control);
+    r.get("/control/t3/status", t3_status);
     r.get("/login", login);
     r.get("/join", join);
     r.get("/portal.js", script);
@@ -27,6 +28,9 @@ pub fn register(r: &mut Router) {
     r.post("/control/domain", domain);
     r.post("/control/invite", invite);
     r.post("/control/native-pair", native_pair);
+    r.post("/control/t3/pair", t3_pair);
+    r.post("/control/t3/revoke-pairing", t3_revoke_pairing);
+    r.post("/control/t3/revoke-session", t3_revoke_session);
     r.post("/logout", logout);
     r.post("/control/revoke", revoke);
     r.post("/control/revoke-runtime", revoke_runtime);
@@ -210,6 +214,129 @@ fn render_runtime_devices(devices: Result<Vec<proxy::RuntimeDevice>, Code>) -> S
     }
 }
 
+fn render_t3_pairings(pairings: Result<Vec<t3_proxy::T3Pairing>, Code>) -> String {
+    match pairings {
+        Err(_) => {
+            r#"<p class="empty">T3 Code 未使用配对链接暂不可用，请待服务就绪后刷新控制台。</p>"#
+                .to_owned()
+        }
+        Ok(list) if list.is_empty() => {
+            r#"<p class="empty">当前没有未使用的 T3 Code 配对链接。</p>"#.to_owned()
+        }
+        Ok(list) => list
+            .into_iter()
+            .map(|p| {
+                let label = escape_html(p.label.as_deref().unwrap_or("未命名配对链接"));
+                let expires = escape_html(&p.expires_at);
+                let id = escape_html(&p.id);
+                format!(
+                    r#"<div class="row"><div><b>{label} · 未使用</b><p>过期时间：{expires} · <code>{id}</code></p></div><button name="value" value="{id}">撤销</button></div>"#
+                )
+            })
+            .collect(),
+    }
+}
+
+fn render_t3_sessions(sessions: Result<Vec<t3_proxy::T3Session>, Code>) -> String {
+    match sessions {
+        Err(_) => {
+            r#"<p class="empty">T3 Code 已授权会话列表暂不可用，请待服务就绪后刷新控制台。</p>"#
+                .to_owned()
+        }
+        Ok(list) if list.is_empty() => {
+            r#"<p class="empty">当前没有活跃的 T3 Code 会话。</p>"#.to_owned()
+        }
+        Ok(list) => list
+            .into_iter()
+            .map(|s| {
+                let client = s.client.as_ref();
+                let label = client
+                    .and_then(|c| c.label.as_deref())
+                    .or(s.subject.as_deref())
+                    .unwrap_or("T3 Code 客户端");
+                let mut meta = Vec::new();
+                if let Some(c) = client {
+                    if let Some(v) = c.os.as_deref() {
+                        meta.push(v);
+                    }
+                    if let Some(v) = c.browser.as_deref() {
+                        meta.push(v);
+                    }
+                    if let Some(v) = c.device_type.as_deref() {
+                        meta.push(v);
+                    }
+                }
+                let state = if s.connected == Some(true) {
+                    "在线"
+                } else {
+                    "已授权"
+                };
+                let label_esc = escape_html(label);
+                let method_esc = escape_html(&s.method);
+                let meta_esc = escape_html(&meta.join(" / "));
+                let detail = if meta_esc.is_empty() {
+                    method_esc
+                } else {
+                    format!("{meta_esc} · {method_esc}")
+                };
+                let last = s
+                    .last_connected_at
+                    .as_deref()
+                    .or(s.issued_at.as_deref())
+                    .map(escape_html)
+                    .unwrap_or_else(|| "未知".to_owned());
+                let id = escape_html(&s.session_id);
+                format!(
+                    r#"<div class="row"><div><b>{label_esc} · {state}</b><p>{detail} · 最近活跃 {last} · <code>{id}</code></p></div><button name="value" value="{id}">撤销</button></div>"#
+                )
+            })
+            .collect(),
+    }
+}
+
+fn render_t3_section(
+    origin: Option<&str>,
+    token: &str,
+    ready: bool,
+    pairings: Result<Vec<t3_proxy::T3Pairing>, Code>,
+    sessions: Result<Vec<t3_proxy::T3Session>, Code>,
+) -> String {
+    let Some(t3_origin) = origin else {
+        return String::new();
+    };
+    let t3_origin_esc = escape_html(t3_origin);
+    let badge_class = if ready { "online" } else { "" };
+    let badge_text = if ready {
+        "T3 Code 在线"
+    } else {
+        "T3 Code 正在启动"
+    };
+    let pairings_html = render_t3_pairings(pairings);
+    let sessions_html = render_t3_sessions(sessions);
+    format!(
+        r#"<article class="t3-card">
+<div class="card-head"><h2>T3 Code 工作区</h2><strong id="t3-live" class="{badge_class}">{badge_text}</strong></div>
+<p>独立域名 <code>{t3_origin_esc}</code>，与 Orca 共享 <code>/data/home/projects/workspace</code> 与 CLI 登录态（<code>~/.codex</code>、<code>~/.claude</code>），状态独立保存在 <code>/data/home/.t3</code>。同时使用两端时建议分目录或使用 Git worktree。</p>
+<div class="row"><div><b>T3 Code 网页入口</b><a href="{t3_origin_esc}">{t3_origin_esc}</a></div><button data-copy type="button">复制</button></div>
+<div class="native-actions"><button id="generate-t3" class="primary" data-base="{t3_origin_esc}" type="button">生成 T3 配对链接</button></div>
+<p class="hint">10 分钟有效 · 仅可使用一次 · 独立于 Orca 域名切换与网关会话</p>
+<div id="t3-offer" hidden>
+<img alt="T3 Code 一次性配对二维码" id="t3-qr">
+<div class="row"><div><b>目标地址（凭据已隐藏）</b><p id="t3-endpoint" role="status"></p></div><button id="copy-t3-url" type="button">复制网页链接</button></div>
+<div class="row"><div><b>桌面端 / 手机端链接（<code>t3code://pair</code>）</b><p>打开 T3 Code 客户端粘贴或扫码连接。</p></div><button id="copy-t3-app" type="button">复制 App 链接</button></div>
+<p class="hint">像密码一样妥善保管，勿分享给他人；离开本页后自动清除。</p>
+</div>
+</article>
+<article class="t3-sessions"><details><summary>T3 Code 配对链接与已授权会话（运行时）</summary>
+<p>记录持久化在 <code>/data/home/.t3</code> 中，不受服务重启影响；撤销后立即断开连接并失效。</p>
+<h3 class="subhead">未使用配对链接</h3>
+<form action="/control/t3/revoke-pairing" method="post"><input name="csrf" type="hidden" value="{token}">{pairings_html}</form>
+<h3 class="subhead">已授权会话</h3>
+<form action="/control/t3/revoke-session" method="post"><input name="csrf" type="hidden" value="{token}">{sessions_html}</form>
+</details></article>"#
+    )
+}
+
 async fn control(s: App, Extension(Origin(base)): Extension<Origin>, h: HeaderMap) -> Reply {
     let id = session_id(&base, &h);
     let (token, devices) = {
@@ -245,6 +372,22 @@ async fn control(s: App, Extension(Origin(base)): Extension<Origin>, h: HeaderMa
         (token, devices)
     };
     let runtime_devices = render_runtime_devices(proxy::devices(&s).await);
+    let t3_origin = s.domains.t3_origin.as_deref();
+    let t3_section = if t3_origin.is_some() {
+        let (t3_ready, t3_pairings, t3_sessions) = tokio::join!(
+            t3_proxy::ready(&s),
+            t3_proxy::pairings(&s),
+            t3_proxy::sessions(&s)
+        );
+        render_t3_section(t3_origin, &token, t3_ready, t3_pairings, t3_sessions)
+    } else {
+        String::new()
+    };
+    let footer_note = if t3_origin.is_some() {
+        "浏览器会话最长 7 天，重启后需重登；Orca 与 T3 Code 配对分别持久化保存，需在上方单独撤销。"
+    } else {
+        "浏览器会话最长 7 天，重启后需重登；原生 Orca 配对持久化保存，需在上方单独撤销。"
+    };
     let selected = s.domains.current();
     let choices = s
         .domains
@@ -261,6 +404,8 @@ async fn control(s: App, Extension(Origin(base)): Extension<Origin>, h: HeaderMa
         &include_str!("../../resources/control.html")
             .replace("@devices", &devices)
             .replace("@runtime_devices", &runtime_devices)
+            .replace("@t3_section", &t3_section)
+            .replace("@footer_note", footer_note)
             .replace("@token", &token)
             .replace("@choices", &choices)
             .replace("@selected", &selected)
@@ -349,6 +494,91 @@ async fn revoke_runtime(
     if pending.as_deref() == Some(device_id.as_str()) {
         *pending = None;
     }
+    Ok(goto("/control"))
+}
+
+async fn t3_status(s: App, Extension(Origin(base)): Extension<Origin>, h: HeaderMap) -> Reply {
+    let id = session_id(&base, &h);
+    if !s.auth.lock().unwrap().admin(&base, &id) {
+        return reply(Code::FORBIDDEN);
+    }
+    let enabled = s.domains.t3_origin.is_some();
+    let ready = if enabled {
+        t3_proxy::ready(&s).await
+    } else {
+        false
+    };
+    reply(Json(
+        serde_json::json!({"enabled": enabled, "ready": ready}),
+    ))
+}
+
+async fn t3_pair(
+    s: App,
+    Extension(Origin(base)): Extension<Origin>,
+    h: HeaderMap,
+    Form(d): Form<Action>,
+) -> Result<Reply, Code> {
+    let id = authorize(&s, &base, &h, &d, true)?;
+    let t3_origin = s.domains.t3_origin.clone().ok_or(Code::NOT_FOUND)?;
+    if d.value.as_deref() != Some(t3_origin.as_str()) {
+        return Err(Code::CONFLICT);
+    }
+    let offer = t3_proxy::pair(&s, &t3_origin).await?;
+    let token = {
+        let mut auth = s.auth.lock().unwrap();
+        if auth.admin(&base, &id) {
+            auth.issue(&base, &id)
+        } else {
+            None
+        }
+    };
+    let Some(token) = token else {
+        let _ = t3_proxy::revoke_pairing(&s, &offer.id).await;
+        return Err(Code::FORBIDDEN);
+    };
+    let svg = qrcode::QrCode::new(offer.pair_url.as_bytes())
+        .map_err(|_| Code::INTERNAL_SERVER_ERROR)?
+        .render::<qrcode::render::svg::Color>()
+        .build();
+    Ok(reply(Json(serde_json::json!({
+        "id": offer.id,
+        "pairUrl": offer.pair_url,
+        "appUrl": offer.app_url,
+        "target": t3_origin,
+        "expiresAt": offer.expires_at,
+        "qr": svg,
+        "csrf": token
+    }))))
+}
+
+async fn t3_revoke_pairing(
+    s: App,
+    Extension(Origin(base)): Extension<Origin>,
+    h: HeaderMap,
+    Form(d): Form<Action>,
+) -> Result<Reply, Code> {
+    authorize(&s, &base, &h, &d, true)?;
+    if s.domains.t3_origin.is_none() {
+        return Err(Code::NOT_FOUND);
+    }
+    let pairing_id = d.value.ok_or(Code::BAD_REQUEST)?;
+    t3_proxy::revoke_pairing(&s, &pairing_id).await?;
+    Ok(goto("/control"))
+}
+
+async fn t3_revoke_session(
+    s: App,
+    Extension(Origin(base)): Extension<Origin>,
+    h: HeaderMap,
+    Form(d): Form<Action>,
+) -> Result<Reply, Code> {
+    authorize(&s, &base, &h, &d, true)?;
+    if s.domains.t3_origin.is_none() {
+        return Err(Code::NOT_FOUND);
+    }
+    let session = d.value.ok_or(Code::BAD_REQUEST)?;
+    t3_proxy::revoke_session(&s, &session).await?;
     Ok(goto("/control"))
 }
 

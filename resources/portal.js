@@ -17,7 +17,7 @@ if (location.pathname === '/join') {
     }
   })
 } else if (location.pathname === '/control') {
-  let timer, notice, link = '', nativeLink = ''
+  let timer, notice, link = '', nativeLink = '', t3PairUrl = '', t3AppUrl = ''
   const toast = text => {
     clearTimeout(notice)
     byId('toast').textContent = text
@@ -44,10 +44,23 @@ if (location.pathname === '/join') {
     byId('native-endpoint').textContent = ''
     nativeLink = ''
   }
-  window.addEventListener('pagehide', () => { clear(); clearNative() })
+  function clearT3() {
+    const offer = byId('t3-offer')
+    if (!offer) return
+    offer.hidden = true
+    byId('t3-qr').removeAttribute('src')
+    byId('t3-endpoint').textContent = ''
+    t3PairUrl = ''
+    t3AppUrl = ''
+  }
+  window.addEventListener('pagehide', () => { clear(); clearNative(); clearT3() })
   window.addEventListener('pageshow', e => { if (e.persisted) location.reload() })
   byId('copy').onclick = () => { if (link) copy(link) }
   byId('copy-native').onclick = () => { if (nativeLink) copy(nativeLink) }
+  const copyT3Url = byId('copy-t3-url')
+  if (copyT3Url) copyT3Url.onclick = () => { if (t3PairUrl) copy(t3PairUrl) }
+  const copyT3App = byId('copy-t3-app')
+  if (copyT3App) copyT3App.onclick = () => { if (t3AppUrl) copy(t3AppUrl) }
   const generate = byId('generate')
   generate.onclick = async () => {
     clear()
@@ -91,9 +104,38 @@ if (location.pathname === '/join') {
     } catch { toast('生成失败，请刷新控制台或待运行时就绪后重试') }
     finally { generateNative.disabled = false }
   }
-  byId('all').onsubmit = () => confirm('退出包括当前浏览器在内的所有网关浏览器会话，并作废未使用的浏览器邀请？（不影响已配对的原生 Orca 设备）')
+  const generateT3 = byId('generate-t3')
+  if (generateT3) {
+    generateT3.onclick = async () => {
+      clearT3()
+      generateT3.disabled = true
+      try {
+        const response = await post('/control/t3/pair', {
+          csrf: document.querySelector('[name=csrf]').value, value: generateT3.dataset.base
+        })
+        if (!response.ok) throw Error()
+        const data = await response.json()
+        document.querySelectorAll('[name=csrf]').forEach(t => { t.value = data.csrf })
+        t3PairUrl = data.pairUrl
+        t3AppUrl = data.appUrl
+        byId('t3-qr').src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(data.qr)
+        byId('t3-endpoint').textContent = data.target
+        byId('t3-offer').hidden = false
+        toast('已生成 T3 Code 配对链接')
+      } catch { toast('生成失败，请刷新控制台或待 T3 Code 就绪后重试') }
+      finally { generateT3.disabled = false }
+    }
+  }
+  byId('all').onsubmit = () => confirm('退出包括当前浏览器在内的所有网关浏览器会话，并作废未使用的浏览器邀请？（不影响已配对的原生 Orca 或 T3 Code 设备）')
   fetch('/healthz').then(r => {
     byId('live').textContent = r.ok ? '服务在线' : '正在启动'
     byId('live').classList.toggle('online', r.ok)
   }).catch(() => { byId('live').textContent = '连接中断' })
+  const t3Live = byId('t3-live')
+  if (t3Live) {
+    fetch('/control/t3/status').then(r => r.ok ? r.json() : Promise.reject()).then(data => {
+      t3Live.textContent = data.ready ? 'T3 Code 在线' : 'T3 Code 正在启动'
+      t3Live.classList.toggle('online', Boolean(data.ready))
+    }).catch(() => { t3Live.textContent = 'T3 Code 连接中断'; t3Live.classList.remove('online') })
+  }
 }

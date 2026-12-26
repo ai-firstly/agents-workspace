@@ -20,11 +20,11 @@
 | 文件 | 作用 |
 | --- | --- |
 | `Cargo.toml`、`Cargo.lock`、`src/main.rs`、`src/app.rs` | Laravel for Rust 0.5.0，Axum 0.8.9，Tokio，Docker 构建使用 Rust 1.100 系列 |
-| `src/routes/web.rs`、`src/auth.rs`、`src/config.rs`、`src/proxy.rs` | 控制台、管理员与工作区权限、一次性浏览器邀请、原生 `orca://pair?code=...` 生成、运行时设备列表与撤销、域名持久化、同源静态资源、浏览器 WS 与原生 Orca E2EE WS 桥接 |
-| `resources/{login,control,guest,join}.html`、`style.css`、`portal.js`、`bootstrap.js` | 中文页面、复制、二维码、原生 Orca 添加服务器面板、运行时设备撤销列表、官方 Web 启动 |
-| `Dockerfile`、`docker/start`、`docker/runtime.mjs`、`docker/ORCA-LICENSE` | 官方 Orca v1.4.323 AppImage，构建核验 amd64/arm64 发布 SHA-256，内含同版浏览器端；`orca-ide serve --supervise` 监督运行，Node 24、Codex CLI 0.180.0、Claude Code 2.1.358；私有 Unix 套接字支持 `pair`/`devices`/`revoke` |
+| `src/routes/web.rs`、`src/auth.rs`、`src/config.rs`、`src/proxy.rs`、`src/t3_proxy.rs` | 控制台、管理员与工作区权限、一次性浏览器邀请、原生 `orca://pair?code=...` 生成、运行时设备列表与撤销、域名持久化、同源静态资源、浏览器 WS 与原生 Orca E2EE WS 桥接、可选 T3 Code 独立 Host HTTP/WS 代理 |
+| `resources/{login,control,guest,join}.html`、`style.css`、`portal.js`、`bootstrap.js` | 中文页面、复制、二维码、原生 Orca 添加服务器面板、运行时设备撤销列表、T3 Code 配对与会话管理、官方 Web 启动 |
+| `Dockerfile`、`docker/start`、`docker/runtime.mjs`、`docker/t3-runtime.mjs`、`docker/{ORCA,T3CODE}-LICENSE` | 官方 Orca v1.4.323 AppImage 与 T3 Code v0.1.18，构建核验 amd64/arm64 发布 SHA-256；`orca-ide serve --supervise` 与可选 `t3 serve` 独立监督运行，Node 24、Codex CLI 0.180.0、Claude Code 2.1.358；私有 Unix 套接字分别支持 Orca `pair`/`devices`/`revoke` 与 T3 Code 配对/会话白名单操作 |
 | `.env.example`、`.dockerignore`、`.railwayignore`、`.gitignore` | 配置示例与上传边界 |
-| `package.json`、`package-lock.json`、`tests/{browser.mjs,edge.mjs,native.mjs,local.sh}` | Playwright 1.58.2 浏览器验收、无凭据边界探针、本机真实 `orca` CLI 原生配对/RPC/切换/撤销验收与隔离 Docker 回归 |
+| `package.json`、`pnpm-lock.yaml`、`tests/{browser.mjs,edge.mjs,native.mjs,t3.mjs,local.sh}` | pnpm 管理的 Playwright 1.58.2 浏览器验收、无凭据边界探针、本机真实 `orca` CLI 原生配对/RPC/切换/撤销验收、T3 Code 双端隔离验收与隔离 Docker 回归 |
 | `README.md`、`docs/{operations.md,acceptance.md,railway.graphql,railway.toml}` | 快速开始、运维与检查清单、验收报告、真实实例设置和旧格式参考 |
 
 ## Orca v1.4.323 升级与官方 `--supervise` 监督模式验收（2026-12-26 10:23–10:36 UTC+8）

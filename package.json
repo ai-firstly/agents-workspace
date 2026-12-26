@@ -1,1 +1,11 @@
-{"name":"orca-workspace","private":true,"scripts":{"test":"node tests/browser.mjs"},"devDependencies":{"playwright":"1.58.2"}}
+{
+  "name": "agents-workspace",
+  "private": true,
+  "packageManager": "pnpm@10.33.2",
+  "scripts": {
+    "test": "node tests/browser.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.58.2"
+  }
+}

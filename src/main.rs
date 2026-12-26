@@ -2,6 +2,7 @@ mod app;
 mod auth;
 mod config;
 mod proxy;
+mod t3_proxy;
 mod routes {
     pub mod web;
 }
@@ -12,7 +13,7 @@ async fn main() {
         .unwrap_or_else(|_| "8080".into())
         .parse::<u16>()
         .expect("PORT");
-    assert!(port > 0 && port != 6768);
+    assert!(port > 0 && port != 6768 && port != 3773);
     let app = app::configure(port).await;
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port))
         .await

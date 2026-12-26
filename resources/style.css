@@ -60,15 +60,20 @@ footer button{flex-shrink:0;white-space:nowrap}
 article.invite,article.links{min-height:0}.row{gap:10px}.select{flex-wrap:wrap;gap:8px}.select select{flex-basis:100%}.select button{width:100%}
 footer{gap:6px}.dialog{padding:26px}
 }
-.native,.domain-card{margin-top:20px}
+.native,.domain-card,.t3-card{margin-top:20px}
 .native-actions{margin-top:4px}
-#native-offer{margin-top:16px;padding-top:12px;border-top:1px solid #e2e9ef}
-#native-offer .row{margin-top:4px}
-.devices,.runtime-devices{margin-top:16px}
-.devices details,.runtime-devices details{margin:0}
-.devices summary,.runtime-devices summary{font-weight:600;font-size:16px;color:#16273d}
-.devices .row>div,.runtime-devices .row>div{min-width:0}
-.devices .row>b,.runtime-devices .row>b{flex-shrink:0}
-.devices .row,.runtime-devices .row{border-top:1px solid #e2e9ef;padding-top:12px}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.card-head h2{margin-bottom:0}
+.card-head strong{color:#50627a}
+#native-offer,#t3-offer{margin-top:16px;padding-top:12px;border-top:1px solid #e2e9ef}
+#native-offer .row,#t3-offer .row{margin-top:4px}
+#t3-qr{display:block;width:min(100%,230px);margin:10px auto}
+.devices,.runtime-devices,.t3-sessions{margin-top:16px}
+.devices details,.runtime-devices details,.t3-sessions details{margin:0}
+.devices summary,.runtime-devices summary,.t3-sessions summary{font-weight:600;font-size:16px;color:#16273d}
+.devices .row>div,.runtime-devices .row>div,.t3-sessions .row>div{min-width:0}
+.devices .row>b,.runtime-devices .row>b,.t3-sessions .row>b{flex-shrink:0}
+.devices .row,.runtime-devices .row,.t3-sessions .row{border-top:1px solid #e2e9ef;padding-top:12px}
+.subhead{font-size:14px;margin:16px 0 0;color:#16273d}
 .empty{margin-top:12px;padding-top:12px;border-top:1px solid #e2e9ef}
 code{overflow-wrap:anywhere;word-break:break-word}

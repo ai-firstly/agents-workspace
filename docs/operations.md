@@ -1,6 +1,6 @@
 # Railway 运维
 
-当前服务是 [Cloud Agents / production / orca-workspace](https://railway.com/project/b766f116-9054-4a3e-805e-4101d5a83ede/service/dc99f8b4-65b2-4cb3-9e5e-03643d793301?environmentId=12fc6dec-a20f-47b9-93cb-fae3dab32700)。当前默认公开源为 `https://orca.lagent.run`（`ORCA_PUBLIC_URL`），备用授权源为 `https://orca-server.up.railway.app`（`ORCA_ALLOWED_URLS`）。请始终核对服务名和 ID，不要在已有的其他服务或遗留卷上操作。
+当前服务是 [Cloud Agents / production / agents-workspace](https://railway.com/project/b766f116-9054-4a3e-805e-4101d5a83ede/service/dc99f8b4-65b2-4cb3-9e5e-03643d793301?environmentId=12fc6dec-a20f-47b9-93cb-fae3dab32700)。当前默认公开源为 `https://orca.lagent.run`（`ORCA_PUBLIC_URL`），备用授权源为 `https://orca-server.up.railway.app`（`ORCA_ALLOWED_URLS`）。请始终核对服务名和 ID，不要在已有的其他服务或遗留卷上操作。
 
 ## 公开地址规则
 
@@ -9,7 +9,9 @@
 | `ORCA_PUBLIC_URL` | 公开默认源，优先级最高。未指定时应删除变量，不要填空值。 |
 | `RAILWAY_PUBLIC_DOMAIN` | Railway 注入的域名。自动补 HTTPS，存在时也作为可回退地址。 |
 | `ORCA_ALLOWED_URLS` | 可选，以英文逗号分隔的其他完整源，例如 `https://work.example.com,https://dev.example.com`。人工配置即代表已验证所有权。 |
-| `PORT` | 当前为 8080，内网 6768 仅供回环访问，不能配置给公共域名或 TCP Proxy。 |
+| `PORT` | 当前为 8080，内网 6768（Orca）与 3773（T3 Code）仅供回环访问，不能配置给公共域名或 TCP Proxy。 |
+| `T3CODE_PUBLIC_URL` | 可选，T3 Code 专用独立域名 HTTPS 源（例如 `https://t3.example.com`）。未设置时默认不启动 T3 Code；必须与 `ORCA_PUBLIC_URL` / `ORCA_ALLOWED_URLS` 中的所有域名不同。 |
+| `ENABLE_T3CODE` | 可选开关（`1`/`0`）。显式设 `1` 时必须提供 `T3CODE_PUBLIC_URL`；显式设 `0` 时即使保留 `T3CODE_PUBLIC_URL` 也不启动 T3 Code。 |
 | `ORCA_ADMIN_PASSWORD` | 必填，建议使用 32 个随机字节的十六进制表示。仅网关读取。 |
 
 启动先确定默认源，再读取 `/data/control/selection.json`。仅在文件内记录的默认源与当前默认源一致且选择仍获授权时，恢复控制台选项。改默认源会使前一个默认源下的选择失效。需要立刻切回默认源时用控制台明确保存，或移除不再信任的额外地址。仅本地缺省回退到 `http://localhost:$PORT`，本地 HTTP 只接受 localhost 或 127.0.0.1。
@@ -53,12 +55,12 @@ curl -sSI https://work.example.com/login
     - **数据目录激活版本 >= 镜像版本**：**数据目录中的更高（或同）版本副本优先级高于基础镜像**（启动日志会记录忽略较旧基础版）。因此一旦未来在 `/data` 激活了更高版本，仅在 Railway 回滚到较旧的 `--supervise` 镜像并不会完成降级。
   - **CLI 限制说明**：`orca environment rollback` 与 `orca environment recover` 仅适用于本机通过 SSH 部署并登记在桌面端 SSH 注册表中的托管主机；无 SSH 注册的 headless `orca serve`（本 Railway 容器服务）会拒绝此类命令，**不可用于本服务回退**。
   - **不同场景下的安全回退与恢复方式（不删卷、不手改持久凭据）**：
-    1. **当前/尚无 `/data` 更高版本更新副本时（如 `a51e867c-89af-4c64-a5b1-d2be6606f375` v1.4.323 回退至 `d1057aa2-0175-41a0-a257-66b9b56b5e1a` v1.4.322）**：在保留专用卷 `orca-workspace-volume`（`/data`）且不存在跨版不可逆数据迁移的前提下，可直接通过 Railway 重部署上一版本（或还原 `Dockerfile` 中的版本号与 SHA-256 后重新部署），工作区项目、既有配对与域名选择均保留。
+    1. **当前/尚无 `/data` 更高版本更新副本时（如 `a51e867c-89af-4c64-a5b1-d2be6606f375` v1.4.323 回退至 `d1057aa2-0175-41a0-a257-66b9b56b5e1a` v1.4.322）**：在保留专用卷 `agents-workspace-volume`（`/data`）且不存在跨版不可逆数据迁移的前提下，可直接通过 Railway 重部署上一版本（或还原 `Dockerfile` 中的版本号与 SHA-256 后重新部署），工作区项目、既有配对与域名选择均保留。
     2. **未来若通过客户端在 `/data` 激活了更高版本并出现异常时**：
-       - **更新前建快照**：在通过客户端触发生产原地更新前，建议先停止写入并为 `orca-workspace-volume` 创建 Railway 卷备份/快照，作为完整可回退点。
+       - **更新前建快照**：在通过客户端触发生产原地更新前，建议先停止写入并为 `agents-workspace-volume` 创建 Railway 卷备份/快照，作为完整可回退点。
        - **启动失败自动回退**：按官方说明（[Remote Servers](https://orca.dev/docs/remote-servers)），若新版本未通过启动检查，`--supervise` 会自行回退至更新前版本。
        - **优先正向升级镜像**：若官方已发布修复版且版本号高于 `/data` 激活版本，直接更新 `Dockerfile` 至该更高官方稳定版并重新部署，镜像基础版本会自动接管并保留 `/data` 全部数据。
-       - **需要退回更新前状态或触发崩溃熔断（15 分钟内失败 6 次后监督程序停止重启）时**：先检查 Railway 部署日志定位原因，并通过更新前预留的 `orca-workspace-volume` 卷备份配合对应版本镜像恢复；**不要为回退而删除卷，也不要手工编辑 `/data` 中的持久配对或凭据文件**。
+       - **需要退回更新前状态或触发崩溃熔断（15 分钟内失败 6 次后监督程序停止重启）时**：先检查 Railway 部署日志定位原因，并通过更新前预留的 `agents-workspace-volume` 卷备份配合对应版本镜像恢复；**不要为回退而删除卷，也不要手工编辑 `/data` 中的持久配对或凭据文件**。
 
 ## 原生 Orca 客户端（`orca://pair?code=...`）与撤销
 
@@ -75,7 +77,7 @@ curl -sSI https://work.example.com/login
 
 - 只从本服务的 Variables 读取初始口令。轮换时用密码管理器生成新的 64 位随机十六进制串，替换 `ORCA_ADMIN_PASSWORD`，应用变更并等健康检查通过。旧口令、旧网关会话和未兑换邀请随旧进程终止而失效。部署期间不要把新值写进 Shell 历史、日志或 Git。
 - 管理员登录采用随机表单挑战、精确 Origin、单次提交和失败限流。全局每分钟最多 15 次口令失败，过多时等待 60 秒。会话是随机的 HttpOnly 主机 Cookie，生产启用 Secure。登录和域名状态更改校验来源，表单令牌使用后销毁。短效邀请使用 256 位随机票据，域名绑定、同源 POST 原子兑换。前端先移除片段再发送票据，预渲染页面等待激活。会执行 JavaScript 的链接扫描器仍可能消耗邀请。
-- **会话有效期与重启重登**：网关浏览器会话最长有效期为 **7 天**（`TTL = 7 * 86400` 秒）；所有会话与未兑换邀请仅存于网关进程内存中，**每次服务重启、变量变更触发的滚动部署或重新部署都会清空网关会话与未兑换票据，所有浏览器均需重新登录（工作区用户需重新领取一次性邀请）**。持久化在专用卷 `orca-workspace-volume`（挂载 `/data`，容量 5 GB）中的数据是工作区文件、工具配置、Orca 身份与底层设备配对，以及 `/data/control/selection.json` 中记录的所选域名。仅单实例运行。备份时先停止对文件的写入，使用该服务专用卷的备份或快照功能，保护其中的配对资料、代码和后续可能加入的密钥。恢复时核对卷 ID 和挂载路径，避免同时运行两个共享同一 HOME 的实例。没有自动配置备份计划。
+- **会话有效期与重启重登**：网关浏览器会话最长有效期为 **7 天**（`TTL = 7 * 86400` 秒）；所有会话与未兑换邀请仅存于网关进程内存中，**每次服务重启、变量变更触发的滚动部署或重新部署都会清空网关会话与未兑换票据，所有浏览器均需重新登录（工作区用户需重新领取一次性邀请）**。持久化在专用卷 `agents-workspace-volume`（挂载 `/data`，容量 5 GB）中的数据是工作区文件、工具配置、Orca 身份与底层设备配对，以及 `/data/control/selection.json` 中记录的所选域名。仅单实例运行。备份时先停止对文件的写入，使用该服务专用卷的备份或快照功能，保护其中的配对资料、代码和后续可能加入的密钥。恢复时核对卷 ID 和挂载路径，避免同时运行两个共享同一 HOME 的实例。没有自动配置备份计划。
 - 控制面进程为 `gateway`，运行时为 `orca`。Orca 和子进程从空环境构造必要变量。官方网页的加密配对信息仍由官方客户端按站点保存。网关不向日志转发运行时原始输出。不要启用会记录 Cookie、请求体或片段的代理调试。不要在该服务变量里配置不必要的密钥。
 - 当 `/healthz` 返回 503 时，上游网页或私有配对套接字尚未就绪。排查只读网关启动日志，检查卷权限和空间。421 表示 Host 未获授权，403 通常与会话、表单过期或 Origin 不符有关。失效表单刷新后重试。终端连不上时检查代理是否保留浏览器 Origin、WebSocket Upgrade 和固定查询参数。
 
@@ -93,7 +95,7 @@ railway service status -p "$project" -s "$service" -e production --json
 railway volume -p "$project" -s "$service" -e "$environment" list --json
 ```
 
-核对服务名为 orca-workspace、挂载路径为 /data。仅当需要恢复健康检查配置时执行 `railway api -f docs/railway.graphql --var service="$service" --var environment="$environment"`。
+核对服务名为 agents-workspace、挂载路径为 /data。仅当需要恢复健康检查配置时执行 `railway api -f docs/railway.graphql --var service="$service" --var environment="$environment"`。
 
 ```bash
 stage=$(mktemp -d)
@@ -110,7 +112,7 @@ railway service status -p "$project" -s "$service" -e production --json
 
 每次调整域名绑定、更新 `ORCA_PUBLIC_URL` / `ORCA_ALLOWED_URLS` 或完成服务部署后，按以下清单逐项核对：
 
-- [ ] **服务与变量核对**：确认目标服务为 `orca-workspace`（`dc99f8b4-65b2-4cb3-9e5e-03643d793301`），挂载卷为 `orca-workspace-volume`（`/data`），未触碰其他服务、遗留卷或 DNS；确认所有生效域名均已写入 `ORCA_PUBLIC_URL` 或 `ORCA_ALLOWED_URLS`（防止出现 `421 Misdirected Request`）。
+- [ ] **服务与变量核对**：确认目标服务为 `agents-workspace`（`dc99f8b4-65b2-4cb3-9e5e-03643d793301`），挂载卷为 `agents-workspace-volume`（`/data`），未触碰其他服务、遗留卷或 DNS；确认所有生效域名均已写入 `ORCA_PUBLIC_URL` 或 `ORCA_ALLOWED_URLS`（防止出现 `421 Misdirected Request`）。
 - [ ] **部署就绪与归属确认**：确认最新部署状态为 `SUCCESS`、实例为 `RUNNING`；通过请求各域名 `/healthz`（200）与 `/login`（200），并在该服务的 Railway HTTP 日志中对照 `x-railway-request-id`，确认每个域名都确实路由到目标服务后再输入凭据。绝不向失效旧域名发送请求或凭据。
 - [ ] **无凭据边界检查**：对每个授权域名运行 `node tests/edge.mjs <origin>`，确认匿名浏览器 WS 401、非法 Origin 403、缺失 Origin 访问 `/?orca-client=web` 403、浏览器 Origin 访问根路径 `/` 400、原生凭据请求 `/control*` 303/403、匿名原生 WS 发送非法首帧被 `4001` 关闭。
 - [ ] **双域名控制页与登录**：用独立临时浏览器上下文分别登录各域名 `/login` → `/control`，核对页内显示的当前地址、服务在线状态、链接域名下拉选项完整且未禁用，无失效旧域名残留，1366/390/320 像素宽度无横向溢出。

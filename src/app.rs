@@ -1,7 +1,8 @@
 use crate::{
     auth::{self, Auth},
-    config::Domains,
+    config::{Domains, host_of},
     routes,
+    t3_proxy::{self, T3ProxyState},
 };
 use axum::{
     extract::{Request, State},
@@ -18,18 +19,27 @@ use tokio::sync::Semaphore;
 
 pub const MAX_NATIVE_CONNECTIONS: usize = 64;
 pub const MAX_NATIVE_HANDSHAKES: usize = 16;
+pub const MAX_T3_CONNECTIONS: usize = 128;
 
 pub struct Server {
     pub domains: Arc<Domains>,
     pub auth: Mutex<Auth>,
     pub client: reqwest::Client,
+    pub t3_client: reqwest::Client,
     pub pairing: tokio::sync::Mutex<()>,
+    pub t3_pairing: tokio::sync::Mutex<()>,
     pub native_connections: Arc<Semaphore>,
     pub native_handshakes: Arc<Semaphore>,
     pub pending_native_offer: Mutex<Option<String>>,
 }
 #[derive(Clone)]
 pub struct Origin(pub String);
+
+#[derive(Clone)]
+struct DispatchState {
+    t3: Option<T3ProxyState>,
+    t3_host: Option<String>,
+}
 
 pub fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
     headers
@@ -47,6 +57,8 @@ pub async fn configure(port: u16) -> axum::Router {
 pub(crate) async fn configure_with(domains: Arc<Domains>, pass: &str) -> axum::Router {
     let server_domains = domains.clone();
     let pass = pass.to_owned();
+    let t3_client_slot = Arc::new(std::sync::OnceLock::new());
+    let slot_for_services = t3_client_slot.clone();
     // The outer guard restricts exact host:port and the probe path. Laravel
     // separately checks DNS names and otherwise trusts only APP_URL.
     let mut hosts: Vec<String> = domains
@@ -64,6 +76,14 @@ pub(crate) async fn configure_with(domains: Arc<Domains>, pass: &str) -> axum::R
         .with_env("APP_ENV", "production")
         .with_env("APP_DEBUG", "false")
         .with_services(move |app| {
+            let t3_client = reqwest::Client::builder()
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(Duration::from_secs(5))
+                .read_timeout(Duration::from_secs(120))
+                .build()
+                .unwrap();
+            let _ = slot_for_services.set(t3_client.clone());
             let server = Server {
                 domains: server_domains,
                 auth: Mutex::new(Auth::new(&pass)),
@@ -73,7 +93,9 @@ pub(crate) async fn configure_with(domains: Arc<Domains>, pass: &str) -> axum::R
                     .timeout(Duration::from_secs(40))
                     .build()
                     .unwrap(),
+                t3_client,
                 pairing: tokio::sync::Mutex::new(()),
+                t3_pairing: tokio::sync::Mutex::new(()),
                 native_connections: Arc::new(Semaphore::new(MAX_NATIVE_CONNECTIONS)),
                 native_handshakes: Arc::new(Semaphore::new(MAX_NATIVE_HANDSHAKES)),
                 pending_native_offer: Mutex::new(None),
@@ -85,9 +107,42 @@ pub(crate) async fn configure_with(domains: Arc<Domains>, pass: &str) -> axum::R
         })
         .create();
     app.boot().await.expect("Laravel boot");
+    let t3_client = t3_client_slot
+        .get()
+        .cloned()
+        .expect("t3_client initialized");
+    let t3_host = domains.t3_origin.as_deref().map(|o| host_of(o).to_owned());
+    let t3 = domains.t3_origin.clone().map(|origin| {
+        T3ProxyState::new(
+            origin,
+            t3_client,
+            Arc::new(Semaphore::new(MAX_T3_CONNECTIONS)),
+        )
+    });
+    let dispatch_state = DispatchState { t3, t3_host };
     app.into_router()
         .layer(axum::extract::DefaultBodyLimit::max(8192))
         .layer(middleware::from_fn_with_state(domains, guard))
+        .layer(middleware::from_fn_with_state(
+            dispatch_state,
+            host_dispatch,
+        ))
+}
+
+async fn host_dispatch(State(state): State<DispatchState>, req: Request, next: Next) -> Response {
+    if let (Some(t3_host), Some(t3_state)) = (state.t3_host.as_deref(), state.t3.as_ref()) {
+        let headers = req.headers();
+        if headers.get_all("host").iter().count() == 1
+            && req.uri().authority().is_none()
+            && headers
+                .get("host")
+                .and_then(|h| h.to_str().ok())
+                .is_some_and(|h| h == t3_host)
+        {
+            return t3_proxy::handle(t3_state.clone(), req).await;
+        }
+    }
+    next.run(req).await
 }
 
 async fn guard(State(domains): State<Arc<Domains>>, mut req: Request, next: Next) -> Response {
@@ -319,5 +374,237 @@ mod tests {
         }
 
         let _ = std::fs::remove_file(file);
+    }
+
+    #[tokio::test]
+    async fn t3_proxy_isolates_host_rewrites_headers_streams_large_body_and_relays_ws() {
+        use axum::{
+            extract::{FromRequestParts, ws::WebSocketUpgrade},
+            routing::any,
+        };
+        let upstream_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let upstream_port = upstream_listener.local_addr().unwrap().port();
+        let upstream = axum::Router::new().fallback(any(|req: Request| async move {
+            if is_websocket_upgrade(req.headers()) {
+                let pq = req
+                    .uri()
+                    .path_and_query()
+                    .map(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_owned();
+                let xfp = req
+                    .headers()
+                    .get("x-forwarded-proto")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("")
+                    .to_owned();
+                let host = req
+                    .headers()
+                    .get("host")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("")
+                    .to_owned();
+                let mut parts = req.into_parts().0;
+                let ws = WebSocketUpgrade::from_request_parts(&mut parts, &())
+                    .await
+                    .unwrap();
+                return ws.on_upgrade(move |mut sock| async move {
+                    let _ = sock
+                        .send(axum::extract::ws::Message::text(format!(
+                            "pq={pq};xfp={xfp};host={host}"
+                        )))
+                        .await;
+                    if let Some(Ok(msg)) = sock.recv().await {
+                        let _ = sock.send(msg).await;
+                    }
+                });
+            }
+            let path = req.uri().path_and_query().unwrap().as_str().to_owned();
+            let host = req
+                .headers()
+                .get("host")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .to_owned();
+            let xfp = req
+                .headers()
+                .get("x-forwarded-proto")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .to_owned();
+            let xff = req.headers().get("x-forwarded-for").is_some();
+            let body = axum::body::to_bytes(req.into_body(), 1024 * 1024)
+                .await
+                .unwrap();
+            axum::response::Response::builder()
+                .header(
+                    "set-cookie",
+                    "t3_session_3773_abc=val; Path=/; HttpOnly; SameSite=Lax",
+                )
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(
+                    serde_json::json!({
+                        "path": path,
+                        "host": host,
+                        "xfp": xfp,
+                        "hasXff": xff,
+                        "bodyLen": body.len(),
+                    })
+                    .to_string(),
+                ))
+                .unwrap()
+        }));
+        tokio::spawn(async move {
+            axum::serve(upstream_listener, upstream).await.unwrap();
+        });
+
+        // Full gateway host_dispatch check: Orca host does not leak T3, T3 host does not expose /control
+        let orca_file = std::env::temp_dir().join(format!("orca-t3-sel-{}.json", auth::random()));
+        let orca_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let orca_port = orca_listener.local_addr().unwrap().port();
+        let orca_base = format!("http://localhost:{orca_port}");
+        let t3_base = format!("http://t3.localhost:{orca_port}");
+        let domains = Arc::new(Domains::new_with_t3(
+            vec![orca_base.clone()],
+            Some(t3_base),
+            orca_file.clone(),
+        ));
+        let gw_router = configure_with(domains, &auth::random()).await;
+        tokio::spawn(async move {
+            axum::serve(orca_listener, gw_router).await.unwrap();
+        });
+
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        let t3_state = T3ProxyState {
+            origin: "https://t3.example.test".into(),
+            client: client.clone(),
+            connections: Arc::new(Semaphore::new(4)),
+            upstream_http: format!("http://127.0.0.1:{upstream_port}"),
+            upstream_ws: format!("ws://127.0.0.1:{upstream_port}"),
+        };
+        let gw_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let gw_port = gw_listener.local_addr().unwrap().port();
+        let router = axum::Router::new().fallback(any(move |req: Request| {
+            let st = t3_state.clone();
+            async move { t3_proxy::handle(st, req).await }
+        }));
+        tokio::spawn(async move {
+            axum::serve(gw_listener, router).await.unwrap();
+        });
+
+        // Forged proxy headers are stripped and replaced with trusted HTTPS origin values,
+        // Set-Cookie gains Secure, and payloads larger than Orca's 8 KiB limit succeed.
+        let payload = vec![b'a'; 16 * 1024];
+        let res = client
+            .post(format!("http://127.0.0.1:{gw_port}/api/upload?foo=1&bar=2"))
+            .header("x-forwarded-proto", "http")
+            .header("x-forwarded-host", "evil.invalid")
+            .header("x-forwarded-for", "1.2.3.4")
+            .body(payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let sc = res.headers().get("set-cookie").unwrap().to_str().unwrap();
+        assert!(sc.contains("; Secure"), "expected Secure cookie, got {sc}");
+        assert_eq!(
+            res.headers()
+                .get("x-content-type-options")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "nosniff"
+        );
+        let json: serde_json::Value = serde_json::from_slice(&res.bytes().await.unwrap()).unwrap();
+        assert_eq!(json["path"], "/api/upload?foo=1&bar=2");
+        assert_eq!(json["host"], "t3.example.test");
+        assert_eq!(json["xfp"], "https");
+        assert_eq!(json["hasXff"], false);
+        assert_eq!(json["bodyLen"], 16 * 1024);
+
+        // Cookie + mismatched Origin -> 403 (CSRF/CSWSH defense)
+        let res = client
+            .post(format!("http://127.0.0.1:{gw_port}/api/auth/logout"))
+            .header("cookie", "t3_session_3773_abc=val")
+            .header("origin", "https://evil.invalid")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::FORBIDDEN);
+
+        // Login CSRF: /api/auth/browser-session with mismatched Origin -> 403 even without Cookie
+        let res = client
+            .post(format!(
+                "http://127.0.0.1:{gw_port}/api/auth/browser-session"
+            ))
+            .header("origin", "https://evil.invalid")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::FORBIDDEN);
+
+        // Upload > 64 MiB rejected immediately with 413
+        let res = client
+            .post(format!("http://127.0.0.1:{gw_port}/api/upload"))
+            .header("content-length", (65 * 1024 * 1024).to_string())
+            .body("")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+        // WebSocket upgrade preserves query string and trusted headers and relays echo
+        let req = format!("ws://127.0.0.1:{gw_port}/ws?clientSurface=web&ackWindow=4")
+            .into_client_request()
+            .unwrap();
+        let (mut ws, _) = connect_async(req).await.unwrap();
+        let first = ws.next().await.unwrap().unwrap().into_text().unwrap();
+        assert_eq!(
+            first,
+            "pq=/ws?clientSurface=web&ackWindow=4;xfp=https;host=t3.example.test"
+        );
+        ws.send(WsMsg::text("ping-t3")).await.unwrap();
+        let echoed = loop {
+            match ws.next().await.unwrap().unwrap() {
+                WsMsg::Ping(_) | WsMsg::Pong(_) => continue,
+                other => break other.into_text().unwrap(),
+            }
+        };
+        assert_eq!(echoed, "ping-t3");
+
+        // Verify cross-host isolation on the live gateway router
+        let res = client
+            .get(format!("{orca_base}/control/t3/status"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::FORBIDDEN);
+        // On T3 host, /control does NOT redirect to Orca /login; it routes to T3 upstream
+        // (502 when nothing listens on 127.0.0.1:3773, or 200 T3 SPA if T3 Code is running locally).
+        let res = client
+            .get(format!("http://127.0.0.1:{orca_port}/control"))
+            .header("host", format!("t3.localhost:{orca_port}"))
+            .send()
+            .await
+            .unwrap();
+        assert_ne!(res.status(), StatusCode::SEE_OTHER);
+        assert!(res.headers().get("location").is_none());
+        if res.status() == StatusCode::OK {
+            let body = res.text().await.unwrap();
+            assert!(!body.contains("Agents Workspace"));
+        } else {
+            assert_eq!(res.status(), StatusCode::BAD_GATEWAY);
+        }
+        let _ = std::fs::remove_file(orca_file);
     }
 }
