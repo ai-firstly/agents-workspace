@@ -1,0 +1,24 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+install -d -m 700 -o gateway -g gateway /data/control
+install -d -m 700 -o orca -g orca /data/home
+install -d -m 2750 -o orca -g bridge /run/pair
+# Neither the agent runtime nor any of its children inherit service variables.
+setpriv --reuid=orca --regid=orca --init-groups --no-new-privs env -i \
+    HOME=/data/home USER=orca LOGNAME=orca SHELL=/bin/bash LANG=C.UTF-8 TERM=xterm-256color \
+    PATH=/data/home/.local/bin:/usr/local/bin:/usr/bin:/bin NPM_CONFIG_PREFIX=/data/home/.local \
+    /usr/local/bin/node /opt/host/runtime.mjs &
+runtime=$!
+export HOME=/data/control
+setpriv --reuid=gateway --regid=gateway --init-groups --no-new-privs /usr/local/bin/orca-workspace &
+gateway=$!
+stop() {
+    kill -TERM "$gateway" "$runtime" 2>/dev/null || true
+    wait "$runtime" || true
+    wait "$gateway" || true
+}
+trap 'stop; exit 0' TERM INT
+wait -n || true
+stop
+exit 1

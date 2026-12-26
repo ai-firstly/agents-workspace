@@ -1,0 +1,11 @@
+**
+!Cargo.toml
+!Cargo.lock
+!src/
+!src/**
+!resources/
+!resources/**
+!docker/
+!docker/**
+!Dockerfile
+!railway.toml
