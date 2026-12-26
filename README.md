@@ -1,5 +1,7 @@
 # Orca Workspace
 
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/orca-workspace?utm_medium=integration&utm_source=button&utm_campaign=orca-workspace)
+
 面向个人可信设备的自托管远程开发环境。控制面采用 [Laravel for Rust](https://github.com/laravel/rust-framework) 0.5.0；工作区、终端、配对和加密 RPC 使用 [Orca v1.4.323](https://github.com/stablyai/orca/releases/tag/v1.4.323) 官方 Linux 发行包，并以官方 `--supervise` 模式运行。
 
 它把一个带持久卷的 Linux 工作区、浏览器网页端、原生 Orca 桌面端 / CLI 配对、一次性浏览器邀请、设备撤销和严格域名边界打包为一个 Railway 服务。
@@ -8,12 +10,14 @@
 
 ## Railway 模板部署
 
-模板会创建：
+点击上方 **Deploy on Railway** 按钮，或打开 [Railway 模板页](https://railway.com/deploy/orca-workspace) 直接部署。模板会创建：
 
 - 一个从此 GitHub 仓库构建 Dockerfile 的服务；
-- 一个挂载到 `/data` 的持久卷，保存项目、Orca 身份、工具配置和原生配对设备；
-- 一个 Railway 公网域名；
+- 一个挂载到 `/data` 的持久卷（默认 5 GB），保存项目、Orca 身份、工具配置和原生配对设备；
+- 一个目标端口为 `8080` 的 Railway 公网域名；
 - 首次部署时由模板函数生成的 64 位十六进制 `ORCA_ADMIN_PASSWORD`。
+
+部署时如果表单提示填写 `PORT`，填入 `8080`（与公网域名目标端口一致）。
 
 部署后：
 
@@ -31,7 +35,7 @@
 | 变量 | 说明 |
 | --- | --- |
 | `ORCA_ADMIN_PASSWORD` | 必填，32–256 个可打印 ASCII 字符且不含空格。模板默认生成 64 位十六进制串。仅网关进程读取。 |
-| `PORT` | 服务监听端口，模板设为 `8080`。 |
+| `PORT` | 服务监听端口，部署时填写 `8080`（与域名目标端口一致）。 |
 | `ORCA_PUBLIC_URL` | 可选默认公开源。未设置时使用 Railway 注入的 `RAILWAY_PUBLIC_DOMAIN`。 |
 | `ORCA_ALLOWED_URLS` | 可选额外授权源，多个完整 HTTPS 源用英文逗号分隔。 |
 
