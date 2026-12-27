@@ -219,6 +219,12 @@ pub async fn web(s: &Server, nonce: &str) -> Result<Response, StatusCode> {
         .text()
         .await
         .map_err(|_| BAD)?;
+    let same_origin_t3 = s.domains.same_origin_t3();
+    let asset_base = if same_origin_t3 {
+        "/orca/assets/"
+    } else {
+        "./assets/"
+    };
     let marker = r#"<script type="module" crossorigin src="./assets/"#;
     let (before, rest) = html.split_once(marker).ok_or(BAD)?;
     let (entry, after) = rest.split_once(r#""></script>"#).ok_or(BAD)?;
@@ -229,12 +235,24 @@ pub async fn web(s: &Server, nonce: &str) -> Result<Response, StatusCode> {
     {
         return Err(BAD);
     }
+    let rewrite_assets = |chunk: &str| {
+        if same_origin_t3 {
+            chunk
+                .replace("\"./assets/", "\"/orca/assets/")
+                .replace("'./assets/", "'/orca/assets/")
+        } else {
+            chunk.to_owned()
+        }
+    };
     let boot = include_str!("../resources/bootstrap.js")
         .replace("@nonce", nonce)
+        .replace("@asset_base", asset_base)
         .replace("@entry", entry);
     let script_nonce = crate::auth::random();
     let mut response = Html(format!(
-        r#"{before}<script nonce="{script_nonce}" type="module">{boot}</script>{after}"#
+        r#"{}<script nonce="{script_nonce}" type="module">{boot}</script>{}"#,
+        rewrite_assets(before),
+        rewrite_assets(after),
     ))
     .into_response();
     response.extensions_mut().insert(ScriptNonce(script_nonce));
@@ -242,6 +260,11 @@ pub async fn web(s: &Server, nonce: &str) -> Result<Response, StatusCode> {
 }
 
 pub async fn asset(s: &Server, path: &str, h: &HeaderMap) -> Result<Response, StatusCode> {
+    let path = if s.domains.same_origin_t3() {
+        path.strip_prefix("/orca").unwrap_or(path)
+    } else {
+        path
+    };
     if !["/assets/", "/cmaps/", "/standard_fonts/", "/wasm/"]
         .iter()
         .any(|prefix| path.starts_with(prefix))

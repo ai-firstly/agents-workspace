@@ -302,6 +302,31 @@ fn connection_listed_headers(headers: &HeaderMap) -> HashSet<String> {
         .collect()
 }
 
+fn strip_gateway_cookies(headers: &HeaderMap) -> Option<HeaderValue> {
+    let mut kept = Vec::new();
+    for val in headers.get_all(header::COOKIE) {
+        let Ok(raw) = val.to_str() else {
+            continue;
+        };
+        for part in raw.split(';') {
+            let trimmed = part.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let name = trimmed.split_once('=').map(|(k, _)| k.trim()).unwrap_or("");
+            if matches!(name, "__Host-orca" | "local-orca") {
+                continue;
+            }
+            kept.push(trimmed.to_owned());
+        }
+    }
+    if kept.is_empty() {
+        None
+    } else {
+        HeaderValue::from_str(&kept.join("; ")).ok()
+    }
+}
+
 fn origin_parts(origin: &str) -> (&str, &str) {
     origin.split_once("://").unwrap()
 }
@@ -425,6 +450,7 @@ async fn proxy_http(state: T3ProxyState, pq: &str, req: Request) -> Response {
         let lower = name.as_str();
         if lower == "host"
             || lower == "content-length"
+            || lower == "cookie"
             || is_hop_by_hop(lower)
             || is_untrusted_proxy_header(lower)
             || listed.contains(lower)
@@ -432,6 +458,9 @@ async fn proxy_http(state: T3ProxyState, pq: &str, req: Request) -> Response {
             continue;
         }
         builder = builder.header(name, value);
+    }
+    if let Some(cookie) = strip_gateway_cookies(req.headers()) {
+        builder = builder.header(header::COOKIE, cookie);
     }
     builder = builder
         .header("host", host)
@@ -531,7 +560,6 @@ async fn proxy_ws(state: T3ProxyState, pq: &str, req: Request) -> Response {
     };
     for name in [
         header::ORIGIN,
-        header::COOKIE,
         header::AUTHORIZATION,
         header::USER_AGENT,
         header::SEC_WEBSOCKET_PROTOCOL,
@@ -540,6 +568,9 @@ async fn proxy_ws(state: T3ProxyState, pq: &str, req: Request) -> Response {
         for value in parts.headers.get_all(&name) {
             upstream_req.headers_mut().append(&name, value.clone());
         }
+    }
+    if let Some(cookie) = strip_gateway_cookies(&parts.headers) {
+        upstream_req.headers_mut().insert(header::COOKIE, cookie);
     }
     if let Ok(v) = HeaderValue::from_str(host) {
         upstream_req.headers_mut().insert(header::HOST, v.clone());
@@ -692,5 +723,21 @@ mod tests {
         assert!(!valid_target_path("http://evil.invalid/"));
         assert!(!valid_target_path("/foo\\bar"));
         assert!(!valid_target_path("/foo\r\nbar"));
+    }
+
+    #[test]
+    fn strips_gateway_cookies_only() {
+        let mut h = HeaderMap::new();
+        h.insert(
+            header::COOKIE,
+            HeaderValue::from_static("__Host-orca=secret; t3_session_3773_abc=val; local-orca=x"),
+        );
+        assert_eq!(
+            strip_gateway_cookies(&h).unwrap().to_str().unwrap(),
+            "t3_session_3773_abc=val"
+        );
+        let mut only_gw = HeaderMap::new();
+        only_gw.insert(header::COOKIE, HeaderValue::from_static("__Host-orca=only"));
+        assert!(strip_gateway_cookies(&only_gw).is_none());
     }
 }

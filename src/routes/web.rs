@@ -293,8 +293,13 @@ fn render_t3_sessions(sessions: Result<Vec<t3_proxy::T3Session>, Code>) -> Strin
     }
 }
 
-fn render_t3_workspace_card(t3_origin: &str) -> String {
+fn render_t3_workspace_card(t3_origin: &str, same_origin: bool) -> String {
     let t3_origin_esc = escape_html(t3_origin);
+    let host_note = if same_origin {
+        "统一域名根路径访问，状态独立保存在 <code>/data/home/.t3</code>，与 Orca 网关会话分开管理。"
+    } else {
+        "独立域名访问，状态保存在 <code>/data/home/.t3</code>，与 Orca 网关会话互不影响。"
+    };
     format!(
         r#"<article class="workspace-card t3-card">
 <div class="ws-head">
@@ -305,7 +310,7 @@ fn render_t3_workspace_card(t3_origin: &str) -> String {
 
 <div class="ws-block">
 <h3>配对链接（网页 / 桌面端 / 手机端）</h3>
-<p>独立域名访问，状态保存在 <code>/data/home/.t3</code>，与 Orca 网关会话互不影响。</p>
+<p>{host_note}</p>
 <button id="generate-t3" class="primary primary-t3" data-base="{t3_origin_esc}" type="button">生成 T3 配对链接</button>
 <p class="hint">10 分钟有效 · 仅可使用一次 · 每台设备或 Peer Link 需各自生成</p>
 <div id="t3-offer" hidden>
@@ -432,7 +437,7 @@ async fn control(s: App, Extension(Origin(base)): Extension<Origin>, h: HeaderMa
                 r#"<a class="open open-t3" href="{t3_url_esc}">打开 T3 Code <span>↗</span></a>"#
             ),
             "workspaces",
-            render_t3_workspace_card(t3_url),
+            render_t3_workspace_card(t3_url, s.domains.same_origin_t3()),
             "quick-grid",
             format!(
                 r#"<div class="link-item"><div><b>T3 Code 网页端</b><a href="{t3_url_esc}">{t3_url_esc}</a></div><button data-copy type="button">复制</button></div>"#

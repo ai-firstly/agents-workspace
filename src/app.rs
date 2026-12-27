@@ -38,6 +38,24 @@ pub struct Origin(pub String);
 struct DispatchState {
     t3: Option<T3ProxyState>,
     t3_host: Option<String>,
+    orca_host: String,
+    same_origin_t3: bool,
+}
+
+fn route_to_gateway_same_origin(method: &Method, path: &str, is_ws: bool) -> bool {
+    if is_ws {
+        return path == "/";
+    }
+    matches!(
+        path,
+        "/healthz" | "/login" | "/logout" | "/control" | "/join" | "/redeem" | "/portal.js"
+    ) || path.starts_with("/control/")
+        || path == "/web-index.html"
+        || path.starts_with("/orca/")
+        || path.starts_with("/cmaps/")
+        || path.starts_with("/standard_fonts/")
+        || path.starts_with("/wasm/")
+        || (method == Method::POST && path == "/pair")
 }
 
 pub fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
@@ -112,6 +130,8 @@ pub(crate) async fn configure_with(domains: Arc<Domains>, pass: &str) -> axum::R
         .cloned()
         .expect("t3_client initialized");
     let t3_host = domains.t3_origin.as_deref().map(|o| host_of(o).to_owned());
+    let orca_host = host_of(&domains.origin()).to_owned();
+    let same_origin_t3 = domains.same_origin_t3();
     let t3 = domains.t3_origin.clone().map(|origin| {
         T3ProxyState::new(
             origin,
@@ -119,7 +139,12 @@ pub(crate) async fn configure_with(domains: Arc<Domains>, pass: &str) -> axum::R
             Arc::new(Semaphore::new(MAX_T3_CONNECTIONS)),
         )
     });
-    let dispatch_state = DispatchState { t3, t3_host };
+    let dispatch_state = DispatchState {
+        t3,
+        t3_host,
+        orca_host,
+        same_origin_t3,
+    };
     app.into_router()
         .layer(axum::extract::DefaultBodyLimit::max(8192))
         .layer(middleware::from_fn_with_state(domains, guard))
@@ -132,14 +157,18 @@ pub(crate) async fn configure_with(domains: Arc<Domains>, pass: &str) -> axum::R
 async fn host_dispatch(State(state): State<DispatchState>, req: Request, next: Next) -> Response {
     if let (Some(t3_host), Some(t3_state)) = (state.t3_host.as_deref(), state.t3.as_ref()) {
         let headers = req.headers();
-        if headers.get_all("host").iter().count() == 1
-            && req.uri().authority().is_none()
-            && headers
-                .get("host")
-                .and_then(|h| h.to_str().ok())
-                .is_some_and(|h| h == t3_host)
-        {
-            return t3_proxy::handle(t3_state.clone(), req).await;
+        if headers.get_all("host").iter().count() == 1 && req.uri().authority().is_none() {
+            let host = headers.get("host").and_then(|h| h.to_str().ok());
+            if state.same_origin_t3 {
+                if host == Some(state.orca_host.as_str()) {
+                    let is_ws = is_websocket_upgrade(headers);
+                    if !route_to_gateway_same_origin(req.method(), req.uri().path(), is_ws) {
+                        return t3_proxy::handle(t3_state.clone(), req).await;
+                    }
+                }
+            } else if host == Some(t3_host) {
+                return t3_proxy::handle(t3_state.clone(), req).await;
+            }
         }
     }
     next.run(req).await
@@ -183,6 +212,7 @@ async fn guard(State(domains): State<Arc<Domains>>, mut req: Request, next: Next
     }
     if req.uri().query().is_some()
         && !path.starts_with("/assets/")
+        && !path.starts_with("/orca/assets/")
         && !(path == "/"
             && headers.contains_key("upgrade")
             && req.uri().query() == Some("orca-client=web"))
@@ -594,5 +624,149 @@ mod tests {
         } else {
             assert_eq!(res.status(), StatusCode::BAD_GATEWAY);
         }
+    }
+
+    #[tokio::test]
+    async fn single_domain_multiplexes_orca_t3_and_admin_safely() {
+        for (method, path, is_ws, expect_gw) in [
+            (Method::GET, "/", false, false),
+            (Method::GET, "/pair", false, false),
+            (Method::POST, "/pair", false, true),
+            (Method::GET, "/assets/index.js", false, false),
+            (Method::GET, "/orca/assets/web-abc.js", false, true),
+            (Method::GET, "/cmaps/foo.bcmap", false, true),
+            (Method::GET, "/standard_fonts/f.ttf", false, true),
+            (Method::GET, "/wasm/a.wasm", false, true),
+            (Method::GET, "/web-index.html", false, true),
+            (Method::GET, "/control", false, true),
+            (Method::POST, "/control/t3/pair", false, true),
+            (Method::GET, "/login", false, true),
+            (Method::POST, "/logout", false, true),
+            (Method::GET, "/join", false, true),
+            (Method::POST, "/redeem", false, true),
+            (Method::GET, "/portal.js", false, true),
+            (Method::GET, "/healthz", false, true),
+            (Method::GET, "/.well-known/t3/environment", false, false),
+            (Method::POST, "/oauth/token", false, false),
+            (Method::POST, "/oauth/mcp/token", false, false),
+            (Method::GET, "/api/auth/session", false, false),
+            (Method::GET, "/", true, true),
+            (Method::GET, "/ws", true, false),
+            (Method::GET, "/ws/voice", true, false),
+        ] {
+            assert_eq!(
+                route_to_gateway_same_origin(&method, path, is_ws),
+                expect_gw,
+                "{method} {path} ws={is_ws}"
+            );
+        }
+
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let base = format!("http://localhost:{port}");
+        let domains = Arc::new(Domains::new_with_t3(base.clone(), Some(base.clone())));
+        let router = configure_with(domains, &auth::random()).await;
+        tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+
+        // Admin & Orca paths stay on the gateway router
+        assert_eq!(
+            client
+                .get(format!("{base}/control"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::SEE_OTHER
+        );
+        assert_eq!(
+            client
+                .get(format!("{base}/login"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            client
+                .get(format!("{base}/web-index.html"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::SEE_OTHER
+        );
+        assert_eq!(
+            client
+                .get(format!("{base}/orca/assets/web-test.js?v=1"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+
+        // Unknown host -> 421 even in single-domain mode
+        assert_eq!(
+            client
+                .get(format!("{base}/"))
+                .header("host", "evil.invalid")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::MISDIRECTED_REQUEST
+        );
+        assert_eq!(
+            client
+                .get(format!("{base}/"))
+                .header("host", "healthcheck.railway.app")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::MISDIRECTED_REQUEST
+        );
+
+        // GET /, GET /pair, and GET /assets/* bypass the Orca gateway guards and hit T3 upstream
+        for path in ["/", "/pair", "/assets/index.js"] {
+            let res = client.get(format!("{base}{path}")).send().await.unwrap();
+            assert_ne!(res.status(), StatusCode::SEE_OTHER, "{path}");
+            assert_ne!(res.status(), StatusCode::UNAUTHORIZED, "{path}");
+        }
+
+        // Orca native WS on / still hits the e2ee_hello gate
+        let req = format!("{}/", base.replacen("http", "ws", 1))
+            .into_client_request()
+            .unwrap();
+        let (mut ws, _) = connect_async(req).await.unwrap();
+        ws.send(WsMsg::text(r#"{"method":"status.get"}"#))
+            .await
+            .unwrap();
+        match ws.next().await.unwrap().unwrap() {
+            WsMsg::Close(Some(cf)) => assert_eq!(u16::from(cf.code), 4001),
+            other => panic!("expected close 4001, got {other:?}"),
+        }
+
+        // Orca browser WS on /?orca-client=web still requires cookie
+        let mut req = format!("{}/?orca-client=web", base.replacen("http", "ws", 1))
+            .into_client_request()
+            .unwrap();
+        req.headers_mut().insert("origin", base.parse().unwrap());
+        let err = connect_async(req).await.unwrap_err();
+        assert!(matches!(
+            err,
+            tokio_tungstenite::tungstenite::Error::Http(r) if r.status() == StatusCode::UNAUTHORIZED
+        ));
     }
 }

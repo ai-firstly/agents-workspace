@@ -8,11 +8,18 @@
 | --- | --- |
 | `ORCA_PUBLIC_URL` | Orca 公开源，优先级最高。未指定时回退到 Railway 注入的 `RAILWAY_PUBLIC_DOMAIN`；本地缺省 `http://localhost:$PORT`。未指定时应删除变量，不要填空值。 |
 | `PORT` | 当前为 8080，内网 6768（Orca）与 3773（T3 Code）仅供回环访问，不能配置给公共域名或 TCP Proxy。 |
-| `T3CODE_PUBLIC_URL` | 可选，T3 Code 专用独立域名 HTTPS 源（例如 `https://t3.example.com`）。未设置时默认不启动 T3 Code；必须与 Orca 公开源主机名不同。 |
+| `T3CODE_PUBLIC_URL` | 可选，T3 Code 的 HTTPS 源。可设独立子域（例如 `https://t3.example.com`），也可设为与 `ORCA_PUBLIC_URL` 相同的值启用单域名复用模式；未设置时默认不启动 T3 Code。 |
 | `ENABLE_T3CODE` | 可选开关（`1`/`0`）。显式设 `1` 时必须提供 `T3CODE_PUBLIC_URL`；显式设 `0` 时即使保留 `T3CODE_PUBLIC_URL` 也不启动 T3 Code。 |
 | `ADMIN_PASSWORD` | 必填，建议使用 32 个随机字节的十六进制表示。仅网关读取。 |
 
-**Orca 只认单一公开源**： gateway 外层中间件要求请求 `Host` 精确等于当前唯一 Orca 公开源（`ORCA_PUBLIC_URL`，或回退 `RAILWAY_PUBLIC_DOMAIN`），T3 流量按 `T3CODE_PUBLIC_URL` 的独立 `Host` 在最外层分流，其余一律返回 `421 Misdirected Request`。**任何域名变更**——包括更换自定义域名或 Railway 平台域名变更——若未同步更新 `ORCA_PUBLIC_URL` 并等待新部署就绪，访问该域名会直接返回 `421`。请勿向已解绑或已失效的旧域名发送请求或凭据。`ORCA_ALLOWED_URLS` 已废弃，设置后只会被忽略并在启动日志提示，不会授权任何额外域名。
+**Orca 只认单一公开源**：gateway 外层中间件要求请求 `Host` 精确等于当前唯一 Orca 公开源（`ORCA_PUBLIC_URL`，或回退 `RAILWAY_PUBLIC_DOMAIN`），或独立域名模式下等于 `T3CODE_PUBLIC_URL` 的 `Host`，其余一律返回 `421 Misdirected Request`。当 `T3CODE_PUBLIC_URL` 与 `ORCA_PUBLIC_URL` 相同时启用单域名复用模式：
+
+- 网关管理路由：`/login`、`/logout`、`/control`、`/control/*`、`/join`、`/redeem`、`/portal.js`、`/healthz`
+- Orca 路由：`/web-index.html`、`/orca/assets/*`（HTML 中 `./assets/` 自动重写）、`/cmaps/*`、`/standard_fonts/*`、`/wasm/*`、`POST /pair`、`WS /`（原生）与 `WS /?orca-client=web`（网页）
+- T3 Code 路由：`GET /`、`GET /pair`、`/assets/*`、`/api/*`、`/oauth/*`、`/.well-known/*`、`WS /ws`、`WS /ws/voice` 及静态/SPA 回退；转发给 T3 时剥离 `__Host-orca` / `local-orca` Cookie
+- 安全权衡：单域名复用取消了 Orca Web、T3 Web 与 `/control` 之间的浏览器同源隔离（任一前端出现 XSS 时可借当前浏览器管理员 Cookie 访问 `/control`）；若更看重隔离，仍可使用独立子域。
+
+**任何域名变更**——包括更换自定义域名或 Railway 平台域名变更——若未同步更新 `ORCA_PUBLIC_URL`（以及同域模式下的 `T3CODE_PUBLIC_URL`）并等待新部署就绪，访问该域名会直接返回 `421`。请勿向已解绑或已失效的旧域名发送请求或凭据。`ORCA_ALLOWED_URLS` 已废弃，设置后只会被忽略并在启动日志提示，不会授权任何额外域名。
 
 输入小写、规范的 HTTPS 源，可有一个结尾斜杠。不能有账号、密码、通配符、路径、查询、片段、显式默认端口或 IP 地址。Railway 使用标准 HTTPS 端口，应用内的 8080 不写进公开地址。国际化域名请先转换成小写 ASCII 域名。任一配置非法都会拒绝启动，防止错误回退。
 

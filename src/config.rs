@@ -56,7 +56,7 @@ pub fn canonical(s: &str, production: bool) -> Option<String> {
 pub fn parse_t3_origin(
     enable_raw: Option<&str>,
     url_raw: Option<&str>,
-    orca_origin: &str,
+    _orca_origin: &str,
     production: bool,
 ) -> Option<String> {
     let url_trimmed = url_raw.map(str::trim).filter(|s| !s.is_empty());
@@ -75,10 +75,6 @@ pub fn parse_t3_origin(
     assert!(
         host_no_port != "healthcheck.railway.app",
         "T3CODE_PUBLIC_URL cannot use healthcheck.railway.app"
-    );
-    assert!(
-        host_of(&origin) != host_of(orca_origin),
-        "T3CODE_PUBLIC_URL must use a separate host from the Orca origin"
     );
     Some(origin)
 }
@@ -112,6 +108,10 @@ impl Domains {
 
     pub fn origin(&self) -> String {
         self.origin.clone()
+    }
+
+    pub fn same_origin_t3(&self) -> bool {
+        self.t3_origin.as_deref() == Some(self.origin.as_str())
     }
 }
 
@@ -165,15 +165,13 @@ mod tests {
             parse_t3_origin(Some("true"), Some("https://t3.test.org"), orca, true).unwrap(),
             "https://t3.test.org"
         );
-        assert!(
-            std::panic::catch_unwind(|| {
-                parse_t3_origin(Some("1"), None, orca, true);
-            })
-            .is_err()
+        assert_eq!(
+            parse_t3_origin(Some("1"), Some("https://orca.test.org"), orca, true).unwrap(),
+            "https://orca.test.org"
         );
         assert!(
             std::panic::catch_unwind(|| {
-                parse_t3_origin(Some("1"), Some("https://orca.test.org"), orca, true);
+                parse_t3_origin(Some("1"), None, orca, true);
             })
             .is_err()
         );
@@ -187,6 +185,10 @@ mod tests {
                 );
             })
             .is_err()
+        );
+        assert!(Domains::new_with_t3(orca.into(), Some(orca.into())).same_origin_t3());
+        assert!(
+            !Domains::new_with_t3(orca.into(), Some("https://t3.test.org".into())).same_origin_t3()
         );
     }
 }

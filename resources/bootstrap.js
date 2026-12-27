@@ -14,7 +14,7 @@ try {
     const offer = await response.text()
     history.replaceState(null, '', '#pairing=' + encodeURIComponent(offer))
   }
-  await import('./assets/@entry')
+  await import('@asset_base@entry')
 } catch {
   history.replaceState(null, '', '/web-index.html')
   document.body.textContent = '无法连接工作区。请稍后刷新，或向管理员获取新链接。'
