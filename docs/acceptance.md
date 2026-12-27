@@ -5,7 +5,7 @@
 ## 可直接使用的地址
 
 - **Orca 公开源（唯一授权源）**：[管理员登录](https://orca.lagent.run/login) · [控制台](https://orca.lagent.run/control) · [工作区书签](https://orca.lagent.run/web-index.html) · [健康检查](https://orca.lagent.run/healthz)
-- **平台入口**：[Railway 服务](https://railway.com/project/b766f116-9054-4a3e-805e-4101d5a83ede/service/dc99f8b4-65b2-4cb3-9e5e-03643d793301?environmentId=12fc6dec-a20f-47b9-93cb-fae3dab32700) · [最新部署](https://railway.com/project/b766f116-9054-4a3e-805e-4101d5a83ede/service/dc99f8b4-65b2-4cb3-9e5e-03643d793301?id=51e2c0b8-0e17-4c36-a91d-41bd1c7d472e)（上一可回滚部署：`8ab96d42-01e4-44dc-a775-d3c6fda4904a`）
+- **平台入口**：[Railway 服务](https://railway.com/project/b766f116-9054-4a3e-805e-4101d5a83ede/service/dc99f8b4-65b2-4cb3-9e5e-03643d793301?environmentId=12fc6dec-a20f-47b9-93cb-fae3dab32700) · [最新部署](https://railway.com/project/b766f116-9054-4a3e-805e-4101d5a83ede/service/dc99f8b4-65b2-4cb3-9e5e-03643d793301?id=fff4fd83-c534-4ec9-914e-df870b0e79c0)（上一可回滚部署：`d684ab7e-a791-49b4-af92-dd5bf83b46d5`）
 
 在该服务的 Variables 中读取 `ADMIN_PASSWORD`，登录后即可：
 - 点击 **生成一次性链接** 给新浏览器扫码或打开（2 分钟有效、仅可兑换一次、无管理权限）；
@@ -26,6 +26,12 @@ Orca 只认单一公开源：默认优先取 `ORCA_PUBLIC_URL`（当前已设为
 | `package.json`、`pnpm-lock.yaml`、`tests/{browser.mjs,edge.mjs,native.mjs,t3.mjs,local.sh}` | pnpm 管理的 Playwright 1.58.2 浏览器验收、无凭据边界探针、本机真实 `orca` CLI 原生配对/RPC/切换/撤销验收、T3 Code 双端隔离验收与隔离 Docker 回归 |
 | `README.md`、`docs/{operations.md,acceptance.md,railway.graphql,railway.toml}` | 快速开始、运维与检查清单、验收报告、真实实例设置和旧格式参考 |
 
+## 单域名复用、生产部署与 Railway 模板正式发布（2026-12-27 UTC+8）
+
+- **代码与文档**：提交 `116d757` 实现单域名复用（`T3CODE_PUBLIC_URL` 与 Orca 公开源相同时启用，保留双域名兼容）：网关管理路径 `/login`、`/logout`、`/control*`、`/join`、`/redeem`、`/portal.js`、`/healthz` 与 Orca 路径 `/web-index.html`、`/orca/assets/*`、`/cmaps/*`、`/standard_fonts/*`、`/wasm/*`、`POST /pair`、`WS /` 走网关 / Orca；`GET /`、`GET /pair`、`/assets/*`、`/api/*`、`/oauth/*`、`/.well-known/*`、`WS /ws*` 走 T3 Code；Orca HTML 的 `./assets/` 与 `bootstrap.js` 入口重写到 `/orca/assets/`，转发 T3 前剥离 `__Host-orca` / `local-orca` Cookie。本地 `cargo fmt`、`cargo test`（16 passed, 0 failed）、`cargo clippy --all-targets -- -D warnings` 全通过。提交 `a2ddecc` 更新 README、`RAILWAY_TEMPLATE.md` 与 `docs/operations.md` 的单域名说明。
+- **生产部署与域名槽位**：Railway 生产部署 `fff4fd83-c534-4ec9-914e-df870b0e79c0` 状态 `SUCCESS`，仍以双域名兼容模式运行（`orca.lagent.run/healthz`、`/login` 200，`tests/edge.mjs` PASS）。因当前套餐限制单服务最多 2 个自定义域名，经确认解绑 `t3.lagent.run`（`56ad926e-b9ae-46f9-8f42-62971a10466a`），注册单域名 `workspace.lagent.run`（`8bc16bcd-0e10-4156-a927-73f54b95323d`，`targetPort: 8080`，CNAME 目标 `ztypsot9.up.railway.app`）。DNS 与 TLS 就绪前暂保留现有 `ORCA_PUBLIC_URL=https://orca.lagent.run` / `T3CODE_PUBLIC_URL=https://t3.lagent.run` 与 `orca.lagent.run` 绑定；待 `workspace.lagent.run` 证书有效后再同时切换两个变量并验收单域名路由。
+- **Railway 模板正式发布**：执行 `railway templates publish 23f0c437-9dd2-42ea-b432-381d709491aa --category AI/ML --description "Self-hosted AI workspace with Orca, optional T3 Code, and auth gateway" --readme-file RAILWAY_TEMPLATE.md`，状态 `PUBLISHED`。正式模板 `code: cloud-agents`（由草稿 code `tRRIcf` 变更），名称 `Cloud Agents`，描述与 overview 已更新；`https://railway.com/deploy/cloud-agents` 与 `https://railway.com/new/template/cloud-agents` 均返回 `200`，`railway templates search cloud-agents` 可检索到。发布后回读 `serializedConfig`：仓库 `https://github.com/ai-firstly/agents-workspace`、服务 `agents-workspace`、`/data` 卷 `sizeMB: 5120`、公网域名目标端口 `8080`、健康检查 `/healthz`、唯一变量 `ADMIN_PASSWORD` 为 `${{secret(64, "abcdef0123456789")}}`；模板部署按仓库 HEAD 构建，包含单域名复用代码。README 的 Deploy on Railway 按钮与模板页链接已同步为 `cloud-agents`。
+
 ## 单域名化、`ADMIN_PASSWORD` 改名与 Railway 模板重生成（2026-12-26 17:00–17:40 UTC+8）
 
 - **代码改造**（提交 `5df3389`，推送至 `main`）：彻底移除 `ORCA_ALLOWED_URLS` 多源授权与控制台域名切换（`/control/domain` 路由、`selection.json` 持久化、跨域邀请/配对失效逻辑、模板下拉 UI 全部移除）；Orca 改为只认单一公开源；遗留 `ORCA_ALLOWED_URLS` 仅在启动日志警告并忽略。`ORCA_ADMIN_PASSWORD` 改名 `ADMIN_PASSWORD`（网关同时保护 Orca 与 T3 Code 管理面）。README 重写为 Orca + T3 Code 双客户端能力对照；`operations.md` 检查清单按单域名重写。
@@ -33,7 +39,7 @@ Orca 只认单一公开源：默认优先取 `ORCA_PUBLIC_URL`（当前已设为
 - **生产变量迁移（零停机、零口令轮换）**：全程 `--skip-deploys`——先复制原值设 `ADMIN_PASSWORD`（64 字符不变，用户口令零影响），`railway up` 部署 `8ab96d42` SUCCESS 后删除 `ORCA_ADMIN_PASSWORD` 与 `ORCA_ALLOWED_URLS`。实测 Railway 变量删除不触发重部署；运行中实例始终持原快照，无 crash 窗口。
 - **生产验收**：`orca.lagent.run` `/healthz`、`/login` 均 200，`tests/edge.mjs` PASS；`tests/browser.mjs` 生产全流程 PASS（登录/邀请/兑换/真实 WS/终端无泄露/精确撤销/登出）；`tests/native.mjs` 生产 PASS（真实 `orca` CLI 配对、`supervised-headless-serve`/`available`、重放拒绝、权限隔离、撤销即失效）；`orca-server.up.railway.app` 按预期返回 421。
 - **Railway 模板重生成**：`templates create` 要求服务连接 GitHub source（临时连接 `ai-firstly/agents-workspace`@main，触发了一次同代码部署 `51e2c0b8` SUCCESS，生成后即断开恢复手动 `railway up` 模式）。实测：`${{secret(64, "abcdef0123456789")}}` 写入服务变量后列表 API 显示解析值，但 templateGenerate 捕获原始表达式；字面量变量在模板中变空必填项，故生成前临时摘除 `ORCA_PUBLIC_URL`/`PORT`（`--skip-deploys`，生成后秒级恢复并核验）。新模板 `23f0c437-9dd2-42ea-b432-381d709491aa`（code `tRRIcf`，UNPUBLISHED）变量仅含 `ADMIN_PASSWORD` 的 secret 函数，经 `templateVolumeUpdate` 补齐 `sizeMB: 5120`，networking/healthcheck/卷挂载与旧模板逐项一致；`/new/template/tRRIcf` 与 `/deploy/tRRIcf` 均 200。已删除变量名过时、对新代码必然 crash 的旧草稿 `zLknWY`。
-- **遗留事项**：`tRRIcf` 的市场正式发布受「每天仅可新发布 1 个模板」限流，需在 2026-12-27 14:49 UTC+8 后执行 `railway templates publish`（届时命名 `agents-workspace`、补分类与 `RAILWAY_TEMPLATE.md` 描述，并复核发布后最终 code）；已发布的旧市场模板 `orca-workspace` 对新代码同样变量名过时，是否提前下架待用户决策。
+- **遗留事项（已处理）**：`tRRIcf` 的市场正式发布受「每天仅可新发布 1 个模板」限流，已于 2026-12-27 正式发布为 `cloud-agents`（见上节），最终名称取自项目名 `Cloud Agents`；旧市场模板 `orca-workspace` 已下架（`UNPUBLISHED`）。
 
 ## Agents Workspace 改名、pnpm 迁移、可选 T3 Code 支持与 Railway 生产/模板更新（2026-12-26 15:50–16:20 UTC+8）
 
