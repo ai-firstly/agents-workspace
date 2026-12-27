@@ -36,7 +36,7 @@ dig +short CNAME work.example.com
 curl -sSI https://work.example.com/login
 ```
 
-4. 确认新域名证书就绪后，把 `ORCA_PUBLIC_URL` 改为 `https://work.example.com`（改前可通过旧域名控制台生成备用管理会话）。应用变量会更新实例、中断连接并清空会话。没有源码修改或手工镜像构建步骤。
+4. 确认新域名证书就绪后，把 `ORCA_PUBLIC_URL` 改为 `https://work.example.com`；单域名复用模式下同步把 `T3CODE_PUBLIC_URL` 改为同一地址（改前可通过旧域名控制台生成备用管理会话）。应用变量会更新实例、中断连接并清空会话。没有源码修改或手工镜像构建步骤。
 5. 等待部署显示 SUCCESS。用 `curl -fsS -o /dev/null -w '%{http_code}\n' https://work.example.com/healthz` 验证 200，确认新域名 `/login` 显示正确地址后再登录控制台。
 6. 换域后在新域名控制台重新授权：浏览器用 **生成一次性链接** 重新登录各设备；原生 Orca 端用 **生成原生访问链接** 重新添加服务器（旧端点已失效，可在控制台 **Orca 已配对设备与访问链接** 中撤销不再可用的旧设备记录）。
 7. 全部迁移完成后，再到 Networking 移除旧域名绑定并清理 DNS，避免 CNAME 长期指向无人控制的目标。
@@ -75,7 +75,7 @@ curl -sSI https://work.example.com/login
 
 ## T3 Code 并启与运维
 
-- T3 Code 由 `T3CODE_PUBLIC_URL` 独立域名启用，网关在最外层按 `Host` 把该域名的全部 HTTP/WebSocket 分流到回环 `127.0.0.1:3773`，剥离不可信代理头、覆写可信 `X-Forwarded-*`、HTTPS 源下强制补全 `Set-Cookie` 的 `Secure` 属性、限制上传请求体 ≤ 64 MiB。Orca 域名上的 `/control`、`/login` 等路径永远不会路由到 T3，T3 域名上也不会出现网关管理页。
+- T3 Code 由 `T3CODE_PUBLIC_URL` 启用：与 Orca 公开源相同时启用单域名复用模式（路由表见上），不同时按独立子域名由网关在最外层按 `Host` 把该域名的全部 HTTP/WebSocket 分流到回环 `127.0.0.1:3773`。转发前剥离 `__Host-orca` / `local-orca` Cookie 与不可信代理头、覆写可信 `X-Forwarded-*`、HTTPS 源下强制补全 `Set-Cookie` 的 `Secure` 属性、限制上传请求体 ≤ 64 MiB。独立子域名模式下 Orca 域名上的 `/control`、`/login` 等路径不会路由到 T3，T3 域名上也不会出现网关管理页；单域名复用模式下按固定路径分流，三端同源，接受同源 XSS 权衡。
 - 控制台 **T3 Code 工作区** 卡片仅在 `T3CODE_PUBLIC_URL` 配置后出现：生成一次性配对二维码 / 网页链接（10 分钟有效、仅可使用一次）与 `t3code://pair?pairingUrl=...` 客户端链接；**T3 Code 配对链接与已授权会话（运行时）** 分栏管理未使用配对链接和已授权会话，记录持久化在 `/data/home/.t3` 中，撤销后立即失效。
 - 两端共享 `/data/home/projects/workspace` 与 CLI 登录态（`~/.codex`、`~/.claude`）；Orca 与 T3 Code 进程崩溃互不影响、各自独立重启。内存占用留意 T3 Code 常驻约 360+ MB 起步。
 
@@ -118,12 +118,12 @@ railway service status -p "$project" -s "$service" -e production --json
 
 每次调整域名绑定、更新 `ORCA_PUBLIC_URL` / `T3CODE_PUBLIC_URL` 或完成服务部署后，按以下清单逐项核对：
 
-- [ ] **服务与变量核对**：确认目标服务为 `agents-workspace`（`dc99f8b4-65b2-4cb3-9e5e-03643d793301`），挂载卷为 `agents-workspace-volume`（`/data`），未触碰其他服务、遗留卷或 DNS；确认 `ORCA_PUBLIC_URL`（或回退 `RAILWAY_PUBLIC_DOMAIN`）与当前唯一生效 Orca 域名精确一致、`T3CODE_PUBLIC_URL`（如启用）与 Orca 源不同主机名，防止出现 `421 Misdirected Request`。
+- [ ] **服务与变量核对**：确认目标服务为 `agents-workspace`（`dc99f8b4-65b2-4cb3-9e5e-03643d793301`），挂载卷为 `agents-workspace-volume`（`/data`），未触碰其他服务、遗留卷或 DNS；确认 `ORCA_PUBLIC_URL`（或回退 `RAILWAY_PUBLIC_DOMAIN`）与当前唯一生效 Orca 域名精确一致；若启用 T3 Code，`T3CODE_PUBLIC_URL` 要么与 Orca 公开源完全相同（单域名复用），要么是另一个已绑定并签发 TLS 的独立域名（独立子域名模式），防止出现 `421 Misdirected Request`。
 - [ ] **部署就绪与归属确认**：确认最新部署状态为 `SUCCESS`、实例为 `RUNNING`；通过请求各域名 `/healthz`（200）与 `/login`（200），并在该服务的 Railway HTTP 日志中对照 `x-railway-request-id`，确认每个域名都确实路由到目标服务后再输入凭据。绝不向失效旧域名发送请求或凭据。
 - [ ] **无凭据边界检查**：对 Orca 公开源运行 `node tests/edge.mjs <origin>`，确认匿名浏览器 WS 401、非法 Origin 403、缺失 Origin 访问 `/?orca-client=web` 403、浏览器 Origin 访问根路径 `/` 400、原生凭据请求 `/control*` 303/403、匿名原生 WS 发送非法首帧被 `4001` 关闭。
 - [ ] **控制页与登录**：用独立临时浏览器上下文登录 `/login` → `/control`，核对页内显示的当前地址、服务在线状态、常用地址均指向当前公开源，1366/390/320 像素宽度无横向溢出。
 - [ ] **原生 Orca 配对、RPC、防重放与撤销**：在控制台生成 `orca://pair?code=...`（核对目标地址为当前公开源且凭据不暴露在可见 DOM），使用隔离临时 `ORCA_USER_DATA_PATH` 的真实 `orca` CLI 完成 `orca environment add`、`orca status`、`orca repo list`；验证原配对码重放与错误配对码被拒、原生凭据访问 `/control*` 与远程 `pair devices` 被拒；在控制台 **Orca 已配对设备与访问链接** 撤销测试设备并确认客户端立即失效，清理临时 `ORCA_USER_DATA_PATH` 确保本机 `orca environment list` 无残留。
 - [ ] **一次性授权、书签、真实 WS 与终端**：生成一次性浏览器邀请，独立新浏览器兑换后落点为干净书签 `/web-index.html`（无片段），确认 `POST /pair` 仅调用一次、`localStorage` 端点匹配 `wss://<域名>`、真实 WS 双向收发、刷新干净书签不触发二次配对，并在 `workspace` 终端执行只读命令验证非 root `orca` 身份且无管理口令/项目变量泄露；确认旧票据重放 403、工作区用户访问 `/control` 及 `/control/native-pair`、`/control/revoke-runtime` 等控制 POST 均为 403。
-- [ ] **T3 Code（如启用）**：确认 `https://<t3 域名>/healthz` 200、`/.well-known/t3/environment` 返回版本信息、T3 域名 `/control` 不出现网关登录页、Orca 域名 `/control/t3/status` 匿名 403；在控制台生成 T3 配对链接并用独立浏览器兑换，确认 `t3_session_` HttpOnly Cookie、真实 WS 收发与 `/api/auth/session` 已认证；重放票据失效、撤销未使用配对链接与活跃会话后立即失效。
+- [ ] **T3 Code（如启用）**：独立子域名模式下确认 `https://<t3 域名>/healthz` 200、`/.well-known/t3/environment` 返回版本信息、T3 域名 `/control` 不出现网关登录页；单域名复用模式下确认 `https://<公开源>/healthz` 200、`https://<公开源>/.well-known/t3/environment` 返回版本信息、`GET /` 为 T3 Code Web、`/web-index.html` 为 Orca Web、`/control` 为网关管理页。两种模式均确认 `/control/t3/status` 匿名 403；在控制台生成 T3 配对链接并用独立浏览器兑换，确认 `t3_session_` HttpOnly Cookie、真实 WS 收发与 `/api/auth/session` 已认证；重放票据失效、撤销未使用配对链接与活跃会话后立即失效。
 - [ ] **会话周期说明复核**：确认页面与文档明确标注浏览器会话最长 7 天、服务重启/重新部署后需重新登录，两端配对持久化保存需单独撤销。
 - [ ] **仅清理自身测试记录并退出**：先记录验收前已存在的运行时设备 ID 集合，验收结束后在控制台仅撤销本次测试产生的网关浏览器会话与新增运行时设备（严禁触碰既有用户配对、禁用“退出所有浏览器”），最后退出测试管理会话并关闭临时浏览器上下文。
